@@ -824,6 +824,16 @@ fn snapshot_preserves_external_reexports_without_inline_definitions() -> Result<
     let ItemEnum::Use(import) = &mut crate_data.index.get_mut(&use_id).unwrap().inner else {
         unreachable!()
     };
+    import.source = "self::private::dependency".into();
+    let rendered = snapshot(&crate_data)?;
+    assert!(
+        rendered.contains("pub use dependency as r#type;"),
+        "a path through a private module must name the owning crate: {rendered}"
+    );
+
+    let ItemEnum::Use(import) = &mut crate_data.index.get_mut(&use_id).unwrap().inner else {
+        unreachable!()
+    };
     import.is_glob = true;
     let rendered = snapshot(&crate_data)?;
     assert!(rendered.contains("/// External API."), "{rendered}");

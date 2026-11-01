@@ -439,8 +439,13 @@ struct NameState {
 pub(crate) struct NamePlan {
     /// Resolved candidates for rustdoc paths in the document.
     candidates: Rc<BTreeMap<Id, NameCandidate>>,
-    /// Local definitions that reserve each short name.
+    /// Local definitions and re-exports that reserve each short name.
     local_names: Rc<BTreeMap<String, BTreeSet<Id>>>,
+    /// Path in its own crate of each external item that the document
+    /// re-exports.
+    reexport_origins: Rc<BTreeMap<Id, String>>,
+    /// Crate roots that a written `use` path can start from.
+    dependency_roots: Rc<BTreeSet<String>>,
     /// Shared state for both passes of this render.
     state: Rc<RefCell<NameState>>,
 }
@@ -459,6 +464,29 @@ impl NamePlan {
             .index
             .get(&crate_data.root)
             .map(|root| root.crate_id);
+        let mut reexport_origins = BTreeMap::new();
+        let reexported = crate_data
+            .index
+            .values()
+            .filter_map(|item| match &item.inner {
+                ItemEnum::Use(import) => import.id,
+                _ => None,
+            });
+        for id in reexported {
+            if is_local(crate_data, id, root_crate_id) || reexport_origins.contains_key(&id) {
+                continue;
+            }
+            let origin = external_candidate(
+                crate_data,
+                id,
+                written.get(&id).map(Vec::as_slice).unwrap_or_default(),
+                definition_path(crate_data, id).as_deref(),
+                members,
+                standard,
+                dependency_aliases,
+            );
+            reexport_origins.insert(id, origin.full_path);
+        }
         let mut candidates = BTreeMap::new();
         for (id, paths) in written {
             let local_item = is_local(crate_data, id, root_crate_id);
@@ -503,13 +531,18 @@ impl NamePlan {
             {
                 candidate.exposed_package = Some(package);
             }
+            if !local_item && let Some(path) = local.canonical_path(id) {
+                // The document re-exports this external item, so the
+                // re-export already names it and no import may repeat it.
+                candidate.full_path = path.to_string();
+                candidate.local = true;
+                candidate.prelude = false;
+                candidate.fallback = false;
+            }
             candidates.insert(id, candidate);
         }
         let mut local_names = BTreeMap::<String, BTreeSet<Id>>::new();
         for (id, paths) in &local.by_id {
-            if !is_local(crate_data, *id, root_crate_id) {
-                continue;
-            }
             if let Some(path) = paths.first()
                 && let Some(short) = last_segment(path)
             {
@@ -519,9 +552,13 @@ impl NamePlan {
                     .insert(*id);
             }
         }
+        let mut dependency_roots = dependency_aliases.keys().cloned().collect::<BTreeSet<_>>();
+        dependency_roots.extend(["std", "core", "alloc"].map(String::from));
         Ok(Self {
             candidates: Rc::new(candidates),
             local_names: Rc::new(local_names),
+            reexport_origins: Rc::new(reexport_origins),
+            dependency_roots: Rc::new(dependency_roots),
             state: Rc::new(RefCell::new(NameState::default())),
         })
     }
@@ -558,6 +595,23 @@ impl NamePlan {
             .map(|args| render_generic_args(args))
             .unwrap_or_default();
         format!("{base}{args}")
+    }
+
+    /// Source path to render for a public re-export of an external item.
+    ///
+    /// A written path through a private module of the document, such as
+    /// `self::private::Item`, hides the crate that owns the item. Such a path
+    /// becomes the path of the item in its own crate. A path that starts at a
+    /// dependency stays as written.
+    pub(crate) fn reexport_source(&self, id: Id, written: &str) -> String {
+        let root = written.trim_start_matches("::").split("::").next();
+        if root.is_some_and(|root| self.dependency_roots.contains(root)) {
+            return written.to_string();
+        }
+        self.reexport_origins
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| written.to_string())
     }
 
     /// Imports for names actually rendered in this file.
@@ -705,6 +759,17 @@ fn with_names<T>(plan: &NamePlan, action: impl FnOnce() -> T) -> T {
     let result = action();
     drop(guard);
     result
+}
+
+/// Resolve the source of one external re-export when a catalogue render is
+/// active.
+pub(crate) fn active_reexport_source(id: Id, written: &str) -> String {
+    ACTIVE_NAMES.with(|active| {
+        active.borrow().last().map_or_else(
+            || written.to_string(),
+            |plan| plan.reexport_source(id, written),
+        )
+    })
 }
 
 /// Resolve one path from crateutils when a catalogue render is active.
@@ -1530,6 +1595,54 @@ mod tests {
             ["member-package", "other", "serde"]
         );
         assert_eq!(plan.definition_fallbacks(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn reexported_external_items_take_their_reexport_name_and_origin() -> Result<()> {
+        let mut data = empty_crate("fixture", &[1, 2]);
+        add_alias(&mut data, 1, "Policy", 10, false);
+        data.index.insert(
+            Id(2),
+            item(
+                2,
+                "Uses",
+                Visibility::Public,
+                ItemEnum::TypeAlias(TypeAlias {
+                    type_: Type::ResolvedPath(path(10, "dependency::Policy")),
+                    generics: Generics {
+                        params: Vec::new(),
+                        where_predicates: Vec::new(),
+                    },
+                }),
+            ),
+        );
+        data.paths.insert(
+            Id(10),
+            summary(1, &["dependency", "Policy"], ItemKind::Struct),
+        );
+        data.external_crates.insert(
+            1,
+            ExternalCrate {
+                name: "dependency".into(),
+                html_root_url: None,
+                path: PathBuf::new(),
+            },
+        );
+        let aliases = BTreeMap::from([("dependency".into(), "dependency".into())]);
+        let local = PublicPathIndex::build(&data);
+        let plan = NamePlan::new(&data, &local, &[], &[], &aliases)?;
+        let output = plan.render(|| Ok(render_path(&path(10, "dependency::Policy"))))?;
+        assert_eq!(output, "Policy");
+        assert_eq!(plan.use_block(), "");
+        assert_eq!(
+            plan.reexport_source(Id(10), "self::private::Policy"),
+            "dependency::Policy"
+        );
+        assert_eq!(
+            plan.reexport_source(Id(10), "dependency::Policy"),
+            "dependency::Policy"
+        );
         Ok(())
     }
 

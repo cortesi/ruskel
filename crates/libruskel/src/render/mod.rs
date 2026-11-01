@@ -1200,10 +1200,14 @@ impl RenderState<'_, '_> {
             }
             // If we can't resolve the glob import, fall back to rendering it
             // as-is
+            let source = import.id.map_or_else(
+                || import.source.clone(),
+                |id| names::active_reexport_source(id, &import.source),
+            );
             return Ok(format!(
                 "{}pub use {}::*;\n",
                 self.item_prefix(item)?,
-                escape_path(&import.source)
+                escape_path(&source)
             ));
         }
 
@@ -1235,8 +1239,12 @@ impl RenderState<'_, '_> {
             )));
         }
 
+        let source = import.id.map_or_else(
+            || import.source.clone(),
+            |id| names::active_reexport_source(id, &import.source),
+        );
         let mut output = self.item_prefix(item)?;
-        if import.name != import.source.split("::").last().unwrap_or(&import.source) {
+        if import.name != source.split("::").last().unwrap_or(&source) {
             // Check if the alias itself needs escaping
             let escaped_name = if is_reserved_word(import.name.as_str()) {
                 format!("r#{}", import.name)
@@ -1245,11 +1253,11 @@ impl RenderState<'_, '_> {
             };
             output.push_str(&format!(
                 "pub use {} as {};\n",
-                escape_path(&import.source),
+                escape_path(&source),
                 escaped_name
             ));
         } else {
-            output.push_str(&format!("pub use {};\n", escape_path(&import.source)));
+            output.push_str(&format!("pub use {};\n", escape_path(&source)));
         }
 
         Ok(output)
@@ -1280,7 +1288,7 @@ impl RenderState<'_, '_> {
             } else {
                 let index = groups.len();
                 groups.push(ImplGroup {
-                    signature: signature.clone(),
+                    signature,
                     impl_ids: vec![*impl_id],
                 });
                 group_indices.insert(group_key, index);
