@@ -38,7 +38,7 @@ pub(super) fn classify(crate_data: &Crate, item_ids: &[Id]) -> Option<AsyncTrait
         if !has_async_trait_marker(function) {
             continue;
         }
-        let current = match_expansion(crate_data, function)?;
+        let (current, _) = match_expansion(crate_data, function)?;
         if policy.is_some_and(|prior| prior != current) {
             return None;
         }
@@ -54,39 +54,10 @@ pub(super) fn rewrite(crate_data: &Crate, item: &Item, policy: AsyncTraitPolicy)
     let ItemEnum::Function(function) = &mut rewritten.inner else {
         return rewritten;
     };
-    if match_expansion(crate_data, function) != Some(policy) {
-        return rewritten;
-    }
-
-    let Type::ResolvedPath(pin) = function.sig.output.as_ref().expect("classified output") else {
-        unreachable!("classified output is Pin")
+    let mut output = match match_expansion(crate_data, function) {
+        Some((matched, output)) if matched == policy => output.clone(),
+        _ => return rewritten,
     };
-    let GenericArgs::AngleBracketed { args, .. } = pin.args.as_deref().expect("Pin arguments")
-    else {
-        unreachable!("classified Pin arguments are angle bracketed")
-    };
-    let GenericArg::Type(Type::ResolvedPath(boxed)) = &args[0] else {
-        unreachable!("classified Pin contains Box")
-    };
-    let GenericArgs::AngleBracketed { args, .. } = boxed.args.as_deref().expect("Box arguments")
-    else {
-        unreachable!("classified Box arguments are angle bracketed")
-    };
-    let GenericArg::Type(Type::DynTrait(dynamic)) = &args[0] else {
-        unreachable!("classified Box contains a trait object")
-    };
-    let GenericArgs::AngleBracketed { constraints, .. } = dynamic.traits[0]
-        .trait_
-        .args
-        .as_deref()
-        .expect("Future arguments")
-    else {
-        unreachable!("classified Future arguments are angle bracketed")
-    };
-    let AssocItemConstraintKind::Equality(Term::Type(output)) = &constraints[0].binding else {
-        unreachable!("classified Future has an Output type")
-    };
-    let mut output = output.clone();
     rewrite_type(&mut output);
 
     function.header.is_async = true;
@@ -133,8 +104,12 @@ fn has_async_trait_marker(function: &Function) -> bool {
             .any(mentions_async_trait)
 }
 
-/// Check the exact boxed-future shape and return its Send policy.
-fn match_expansion(crate_data: &Crate, function: &Function) -> Option<AsyncTraitPolicy> {
+/// Check the exact boxed-future shape and return its Send policy and the
+/// future's output type.
+fn match_expansion<'a>(
+    crate_data: &Crate,
+    function: &'a Function,
+) -> Option<(AsyncTraitPolicy, &'a Type)> {
     if function.header.is_async || !has_async_trait_parameter(function) {
         return None;
     }
@@ -177,23 +152,21 @@ fn match_expansion(crate_data: &Crate, function: &Function) -> Option<AsyncTrait
     {
         return None;
     }
-    if !matches!(
-        constraints[0].binding,
-        AssocItemConstraintKind::Equality(Term::Type(_))
-    ) {
+    let AssocItemConstraintKind::Equality(Term::Type(output)) = &constraints[0].binding else {
         return None;
-    }
-    match rest {
-        [] => Some(AsyncTraitPolicy::Local),
+    };
+    let policy = match rest {
+        [] => AsyncTraitPolicy::Local,
         [send]
             if send.generic_params.is_empty()
                 && send.trait_.args.is_none()
                 && matches_path(crate_data, &send.trait_, &["core::marker::Send"]) =>
         {
-            Some(AsyncTraitPolicy::Send)
+            AsyncTraitPolicy::Send
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some((policy, output))
 }
 
 /// Return positional type arguments only for a recognized path.
