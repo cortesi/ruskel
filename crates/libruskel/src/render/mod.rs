@@ -1242,14 +1242,13 @@ impl RenderState<'_, '_> {
                 continue;
             }
 
-            let signature = ImplSignature::from_impl(impl_);
             let group_key = ImplGroupKey::from_impl(impl_);
             if let Some(index) = group_indices.get(&group_key).copied() {
                 groups[index].impl_ids.push(*impl_id);
             } else {
                 let index = groups.len();
                 groups.push(ImplGroup {
-                    signature,
+                    signature: ImplSignature::from_impl(impl_),
                     impl_ids: vec![*impl_id],
                 });
                 group_indices.insert(group_key, index);
