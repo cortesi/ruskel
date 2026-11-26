@@ -73,45 +73,18 @@ impl FrontmatterConfig {
         output.push_str(
             "// Ruskel skeleton - syntactically valid Rust with implementation omitted.\n",
         );
-        let mut private_note_written = false;
+        let mut notes = Vec::new();
         if let Some(binary_target) = &self.binary_target {
             if binary_target.is_bin_only {
-                if include_private {
-                    writeln!(
-                        output,
-                        "// Note: binary crate; rendering bin target \"{}\"; showing private API.",
-                        binary_target.name
-                    )
-                    .expect("write frontmatter binary note");
-                    private_note_written = true;
-                } else {
-                    writeln!(
-                        output,
-                        "// Note: binary crate; rendering bin target \"{}\".",
-                        binary_target.name
-                    )
-                    .expect("write frontmatter binary note");
-                }
-            } else if include_private {
-                writeln!(
-                    output,
-                    "// Note: rendering bin target \"{}\"; showing private API.",
-                    binary_target.name
-                )
-                .expect("write frontmatter binary note");
-                private_note_written = true;
-            } else {
-                writeln!(
-                    output,
-                    "// Note: rendering bin target \"{}\".",
-                    binary_target.name
-                )
-                .expect("write frontmatter binary note");
+                notes.push("binary crate".to_string());
             }
+            notes.push(format!("rendering bin target \"{}\"", binary_target.name));
         }
-        if include_private && !private_note_written {
-            writeln!(output, "// Note: showing private API.")
-                .expect("write frontmatter private note");
+        if include_private {
+            notes.push("showing private API".to_string());
+        }
+        if !notes.is_empty() {
+            writeln!(output, "// Note: {}.", notes.join("; ")).expect("write frontmatter note");
         }
 
         let mut settings = Vec::new();
@@ -217,42 +190,17 @@ impl FrontmatterHit {
 
 /// Render the search metadata section into the frontmatter buffer.
 fn write_search_section(buffer: &mut String, search: &FrontmatterSearch) {
+    let mut details = vec![format!("case_sensitive={}", search.case_sensitive)];
     let domains = search.domains.labels();
-    let mut details = String::new();
-
-    if search.case_sensitive {
-        details.push_str("case_sensitive=true");
-    } else {
-        details.push_str("case_sensitive=false");
-    }
-
     if !domains.is_empty() {
-        if !details.is_empty() {
-            details.push_str("; ");
-        }
-        details.push_str("domains=");
-        details.push_str(&domains.join(", "));
+        details.push(format!("domains={}", domains.join(", ")));
     }
-
-    if !details.is_empty() {
-        details.push_str("; ");
-    }
-    details.push_str("expand_containers=");
-    details.push_str(if search.expand_containers {
-        "true"
-    } else {
-        "false"
-    });
-
+    details.push(format!("expand_containers={}", search.expand_containers));
     writeln!(
         buffer,
-        "// search: query=\"{}\"{}",
+        "// search: query=\"{}\"; {}",
         search.query,
-        if details.is_empty() {
-            String::new()
-        } else {
-            format!("; {}", details)
-        }
+        details.join("; ")
     )
     .expect("write frontmatter search");
 
@@ -275,6 +223,48 @@ fn write_search_section(buffer: &mut String, search: &FrontmatterSearch) {
 #[cfg(test)]
 mod tests {
     use super::{FrontmatterBinaryTarget, FrontmatterConfig};
+
+    #[test]
+    fn frontmatter_note_combines_binary_and_private_details() {
+        let cases = [
+            (
+                Some(true),
+                true,
+                Some("binary crate; rendering bin target \"b\"; showing private API"),
+            ),
+            (
+                Some(true),
+                false,
+                Some("binary crate; rendering bin target \"b\""),
+            ),
+            (
+                Some(false),
+                true,
+                Some("rendering bin target \"b\"; showing private API"),
+            ),
+            (Some(false), false, Some("rendering bin target \"b\"")),
+            (None, true, Some("showing private API")),
+            (None, false, None),
+        ];
+        for (bin_only, include_private, expected) in cases {
+            let mut frontmatter = FrontmatterConfig::for_target("t");
+            if let Some(is_bin_only) = bin_only {
+                frontmatter =
+                    frontmatter.with_binary_target(FrontmatterBinaryTarget::new("b", is_bin_only));
+            }
+            let rendered = frontmatter
+                .render(include_private, false, false)
+                .expect("frontmatter output");
+            let note = rendered
+                .lines()
+                .find_map(|line| line.strip_prefix("// Note: "));
+            assert_eq!(
+                note,
+                expected.map(|note| format!("{note}.")).as_deref(),
+                "bin_only={bin_only:?} include_private={include_private}"
+            );
+        }
+    }
 
     #[test]
     fn frontmatter_inserts_binary_admonition_after_header() {
