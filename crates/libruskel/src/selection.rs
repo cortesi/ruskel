@@ -165,7 +165,6 @@ pub fn build_render_selection(
     let mut expanded = HashSet::new();
     for result in results {
         matches.insert(result.item_id);
-        context.insert(result.item_id);
         context.extend(result.ancestors.iter().copied());
     }
     if expand_containers {
