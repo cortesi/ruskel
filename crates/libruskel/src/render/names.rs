@@ -660,7 +660,10 @@ impl NamePlan {
 
     /// Assign imports and display paths for the IDs recorded in the first pass.
     fn assign_short_names(&self) {
-        let mut state = self.state.borrow_mut();
+        let mut guard = self.state.borrow_mut();
+        // Borrow fields separately, so the loop can read `used` while it
+        // writes `imports` and `display`.
+        let state = &mut *guard;
         let mut short_to_ids = BTreeMap::<String, BTreeSet<Id>>::new();
         for id in &state.used {
             let Some(name) = self.candidates.get(id) else {
@@ -676,8 +679,7 @@ impl NamePlan {
                     .insert(*id);
             }
         }
-        let used_ids = state.used.clone();
-        for id in used_ids {
+        for &id in &state.used {
             let Some(name) = self.candidates.get(&id) else {
                 continue;
             };
@@ -730,10 +732,8 @@ fn with_names<T>(plan: &NamePlan, action: impl FnOnce() -> T) -> T {
         }
     }
     ACTIVE_NAMES.with(|active| active.borrow_mut().push(plan.clone()));
-    let guard = Guard;
-    let result = action();
-    drop(guard);
-    result
+    let _guard = Guard;
+    action()
 }
 
 /// Resolve the source of one external re-export when a catalogue render is
