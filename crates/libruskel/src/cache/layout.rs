@@ -24,6 +24,15 @@ pub(super) const LAST_USE: &str = "ruskel.last-use";
 const MARKER_CONTENT: &str = "ruskel-cache\nversion=1\n";
 /// Standard cache-directory tag contents.
 const CACHE_TAG_CONTENT: &str = "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by Ruskel.\n";
+/// Fixed directories below the cache root, with each parent before its
+/// children.
+const STATIC_DIRECTORIES: [&str; 5] = [
+    "locks",
+    "locks/toolchain",
+    "locks/workspace",
+    "trash",
+    "build",
+];
 /// Process-local suffix source for atomic metadata and trash names.
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -71,14 +80,8 @@ impl CacheLayout {
             .map_err(|source| cache_io("lock ownership marker", &marker_path, source))?;
         validate_marker(&mut marker, &marker_path)?;
 
-        for path in [
-            Path::new("locks"),
-            Path::new("locks/toolchain"),
-            Path::new("locks/workspace"),
-            Path::new("trash"),
-            Path::new("build"),
-        ] {
-            ensure_directory_below(&root, path, "create cache directory")?;
+        for path in STATIC_DIRECTORIES {
+            ensure_directory_below(&root, Path::new(path), "create cache directory")?;
         }
 
         let tag_path = root.join("CACHEDIR.TAG");
@@ -110,14 +113,8 @@ impl CacheLayout {
     /// Validate the fixed directories owned by this cache layout.
     pub(super) fn validate_static_directories(&self) -> Result<()> {
         validate_owned_directory(&self.root, &self.root)?;
-        for path in [
-            self.root.join("locks"),
-            self.root.join("locks/toolchain"),
-            self.root.join("locks/workspace"),
-            self.root.join("trash"),
-            self.root.join("build"),
-        ] {
-            validate_owned_directory(&self.root, &path)?;
+        for path in STATIC_DIRECTORIES {
+            validate_owned_directory(&self.root, &self.root.join(path))?;
         }
         Ok(())
     }
