@@ -9,92 +9,58 @@ use tempfile::tempdir;
 mod tests {
     use super::*;
 
+    /// Write a fixture package with `files` below its root, then render `item`
+    /// through the path of `target_file`.
+    fn render_file_target(files: &[(&str, &str)], target_file: &str, item: &str) -> Result<String> {
+        let temp_dir = tempdir()?;
+        fs::create_dir_all(temp_dir.path().join("src"))?;
+        fs::write(
+            temp_dir.path().join("Cargo.toml"),
+            "[package]\nname = \"file-target-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )?;
+        for (path, source) in files {
+            fs::write(temp_dir.path().join(path), source)?;
+        }
+
+        let target = format!("{}::{item}", temp_dir.path().join(target_file).display());
+        Ruskel::new()
+            .with_cache_dir(Some(temp_dir.path().join("ruskel-cache")))
+            .with_silent(true)
+            .render(&target, &CrateRequest::default())
+    }
+
     #[test]
     fn test_render_specific_struct() -> Result<()> {
-        let temp_dir = tempdir()?;
-        let src_dir = temp_dir.path().join("src");
-        let lib_path = src_dir.join("lib.rs");
-        let foo_path = src_dir.join("foo.rs");
-        let cargo_toml_path = temp_dir.path().join("Cargo.toml");
-
-        fs::create_dir_all(&src_dir)?;
-        fs::write(&lib_path, "pub mod foo;")?;
-        fs::write(&foo_path, "pub struct DummyStruct;")?;
-        fs::write(
-            &cargo_toml_path,
-            r#"
-            [package]
-            name = "dummy_crate"
-            version = "0.1.0"
-            edition = "2021"
-
-            [dependencies]
-            "#,
+        let output = render_file_target(
+            &[
+                ("src/lib.rs", "pub mod foo;"),
+                ("src/foo.rs", "pub struct DummyStruct;"),
+            ],
+            "src/foo.rs",
+            "DummyStruct",
         )?;
-
-        let target = format!("{}::DummyStruct", foo_path.display());
-        let ruskel = Ruskel::new()
-            .with_cache_dir(Some(temp_dir.path().join("ruskel-cache")))
-            .with_silent(true);
-        let output = ruskel.render(&target, &CrateRequest::default())?;
-
         assert!(output.contains("pub struct DummyStruct;"));
-
         Ok(())
     }
 
     #[test]
     fn test_render_library_crate_root_file() -> Result<()> {
-        let temp_dir = tempdir()?;
-        let src_dir = temp_dir.path().join("src");
-        let lib_path = src_dir.join("lib.rs");
-        let cargo_toml_path = temp_dir.path().join("Cargo.toml");
-
-        fs::create_dir_all(&src_dir)?;
-        fs::write(&lib_path, "pub struct LibraryRoot;\n")?;
-        fs::write(
-            &cargo_toml_path,
-            r#"[package]
-name = "library-root-fixture"
-version = "0.1.0"
-edition = "2024"
-"#,
+        let output = render_file_target(
+            &[("src/lib.rs", "pub struct LibraryRoot;\n")],
+            "src/lib.rs",
+            "LibraryRoot",
         )?;
-
-        let target = format!("{}::LibraryRoot", lib_path.display());
-        let output = Ruskel::new()
-            .with_cache_dir(Some(temp_dir.path().join("ruskel-cache")))
-            .with_silent(true)
-            .render(&target, &CrateRequest::default())?;
-
         assert!(output.contains("pub struct LibraryRoot;"));
         Ok(())
     }
 
     #[test]
     fn test_render_binary_crate_root_file() -> Result<()> {
-        let temp_dir = tempdir()?;
-        let src_dir = temp_dir.path().join("src");
-        let main_path = src_dir.join("main.rs");
-        let cargo_toml_path = temp_dir.path().join("Cargo.toml");
-
-        fs::create_dir_all(&src_dir)?;
-        fs::write(&main_path, "pub struct BinaryRoot;\nfn main() {}\n")?;
-        fs::write(
-            &cargo_toml_path,
-            r#"[package]
-name = "binary-root-fixture"
-version = "0.1.0"
-edition = "2024"
-"#,
+        let output = render_file_target(
+            &[("src/main.rs", "pub struct BinaryRoot;\nfn main() {}\n")],
+            "src/main.rs",
+            "BinaryRoot",
         )?;
-
-        let target = format!("{}::BinaryRoot", main_path.display());
-        let output = Ruskel::new()
-            .with_cache_dir(Some(temp_dir.path().join("ruskel-cache")))
-            .with_silent(true)
-            .render(&target, &CrateRequest::default())?;
-
         assert!(output.contains("pub struct BinaryRoot;"));
         Ok(())
     }
