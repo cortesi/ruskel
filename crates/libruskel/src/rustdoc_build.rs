@@ -639,7 +639,7 @@ const MAX_STDERR_CHARS: usize = 8_192;
 /// Format a detailed error for rustdoc build failures, optionally embedding
 /// diagnostics.
 fn format_rustdoc_failure(captured_stderr: &[u8], silent: bool) -> RuskelError {
-    let stderr_raw = String::from_utf8_lossy(captured_stderr).into_owned();
+    let stderr_raw = String::from_utf8_lossy(captured_stderr);
     let stderr_trimmed = stderr_raw.trim();
     let summary = extract_primary_diagnostic(stderr_trimmed).unwrap_or_else(|| {
         "rustdoc exited with an error; rerun with --verbose for full diagnostics.".to_string()
@@ -657,7 +657,7 @@ fn format_rustdoc_failure(captured_stderr: &[u8], silent: bool) -> RuskelError {
         let (diagnostics, truncated) = truncate_diagnostics(stderr_trimmed);
         let mut message = format!("Failed to build rustdoc JSON: {summary}");
         message.push_str("\n\nrustdoc stderr:\n");
-        message.push_str(&diagnostics);
+        message.push_str(diagnostics);
         if truncated {
             message.push_str("\n… output truncated …");
         }
@@ -742,19 +742,11 @@ fn is_primary_error_line(line: &str) -> bool {
 
 /// Truncate collected diagnostics to a manageable size, returning whether
 /// truncation occurred.
-fn truncate_diagnostics(stderr: &str) -> (String, bool) {
-    let mut buffer = String::new();
-    let mut truncated = false;
-
-    for (idx, ch) in stderr.chars().enumerate() {
-        if idx >= MAX_STDERR_CHARS {
-            truncated = true;
-            break;
-        }
-        buffer.push(ch);
+fn truncate_diagnostics(stderr: &str) -> (&str, bool) {
+    match stderr.char_indices().nth(MAX_STDERR_CHARS) {
+        Some((end, _)) => (&stderr[..end], true),
+        None => (stderr, false),
     }
-
-    (buffer, truncated)
 }
 
 #[cfg(test)]
@@ -762,6 +754,15 @@ mod tests {
     use tempfile::tempdir;
 
     use super::*;
+
+    #[test]
+    fn diagnostics_truncate_after_the_character_limit() {
+        let fits = "é".repeat(MAX_STDERR_CHARS);
+        assert_eq!(truncate_diagnostics(&fits), (fits.as_str(), false));
+
+        let over = format!("{fits}x");
+        assert_eq!(truncate_diagnostics(&over), (fits.as_str(), true));
+    }
 
     /// Create build options for local command construction tests.
     fn command_options() -> CrateReadOptions {
