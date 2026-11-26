@@ -37,7 +37,7 @@ pub struct DiscoveredPackage {
     pub(crate) dependency_aliases: BTreeMap<String, String>,
 }
 
-/// One normal dependency on a selected workspace package.
+/// One normal dependency on a workspace member.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WorkspaceDependency {
     /// Depended-on workspace package.
@@ -46,7 +46,7 @@ pub struct WorkspaceDependency {
     pub(crate) optional: bool,
 }
 
-/// One selected workspace package that depends on another package.
+/// One workspace member that depends on another package.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WorkspaceDependent {
     /// Dependent workspace package.
@@ -294,7 +294,7 @@ fn collect_package(
     Ok(())
 }
 
-/// Find direct normal edges from one package to selected workspace members.
+/// Find direct normal edges from one package to workspace members.
 fn workspace_dependencies(
     package: &Package,
     member_roots: &BTreeMap<PathBuf, String>,
@@ -326,7 +326,7 @@ fn workspace_dependencies(
         .collect()
 }
 
-/// Find selected workspace packages that depend on this package.
+/// Find workspace members that depend on this package.
 fn workspace_dependents(package: &Package, members: &[&Package]) -> Vec<WorkspaceDependent> {
     let package_root = fs::canonicalize(package.root()).ok();
     let mut dependents = members

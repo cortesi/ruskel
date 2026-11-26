@@ -50,14 +50,16 @@ pub enum SnapshotChangeKind {
 /// One path and its typed comparison result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotChange {
-    /// Path relative to the snapshot parent.
+    /// Entry name inside the snapshot directory, or for an interrupted swap,
+    /// the name of the backup directory beside it.
     path: PathBuf,
     /// Typed comparison result.
     kind: SnapshotChangeKind,
 }
 
 impl SnapshotChange {
-    /// Return the path relative to the snapshot parent.
+    /// Return the entry name inside the snapshot directory, or for an
+    /// interrupted swap, the name of the backup directory beside it.
     pub fn path(&self) -> &Path {
         &self.path
     }
