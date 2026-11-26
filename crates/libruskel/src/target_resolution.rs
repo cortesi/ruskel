@@ -70,11 +70,6 @@ impl ManifestContext {
         self.manifest_path.exists()
     }
 
-    /// Identify a standalone package manifest.
-    fn is_package(&self) -> Result<bool> {
-        Ok(self.has_manifest() && !self.is_workspace()?)
-    }
-
     /// Identify a virtual workspace manifest.
     fn is_workspace(&self) -> Result<bool> {
         if !self.has_manifest() {
@@ -361,14 +356,14 @@ impl ResolvedTarget {
             ))
         })?;
         let context = ManifestContext::from_directory(&canonical_path)?;
-        if context.is_package()? {
+        if context.is_workspace()? {
+            return Self::from_workspace_path(&context, target_path);
+        }
+        if context.has_manifest() {
             return Ok(Self::new(
                 ResolvedSource::package(&context.manifest_path)?,
                 target_path,
             ));
-        }
-        if context.is_workspace()? {
-            return Self::from_workspace_path(&context, target_path);
         }
 
         Err(RuskelError::InvalidTarget(format!(
