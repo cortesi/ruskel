@@ -51,49 +51,39 @@ impl Target {
         let (entrypoint, path) = split_target_spec(spec)?;
         Ok(Self {
             entrypoint: parse_entrypoint(entrypoint)?,
-            path: collect_path_components(path),
+            path,
         })
     }
 }
 
-/// Split a target string into its entrypoint and remaining path components.
-fn split_target_spec(spec: &str) -> Result<(&str, Vec<&str>)> {
+/// Split a target string into its entrypoint and its non-empty path
+/// components.
+fn split_target_spec(spec: &str) -> Result<(&str, Vec<String>)> {
     if spec.is_empty() {
         return Err(invalid_target("Invalid target specification: empty string"));
     }
 
     let mut parts = spec.split("::");
-    let entrypoint = parts
-        .next()
-        .ok_or_else(|| invalid_target("Invalid target specification: empty string"))?;
+    // `split` always yields a first part.
+    let entrypoint = parts.next().unwrap_or_default();
     if entrypoint.is_empty() {
         return Err(invalid_target("Invalid name specification: empty name"));
     }
 
-    let path: Vec<&str> = parts.collect();
-    validate_path_components(&path)?;
+    let path = parts
+        .enumerate()
+        .map(|(index, component)| {
+            if component.is_empty() {
+                Err(invalid_target(format!(
+                    "Invalid target specification: empty path component at position {}",
+                    index + 1
+                )))
+            } else {
+                Ok(component.to_owned())
+            }
+        })
+        .collect::<Result<_>>()?;
     Ok((entrypoint, path))
-}
-
-/// Reject empty path segments so downstream resolution can assume valid
-/// components.
-fn validate_path_components(path: &[&str]) -> Result<()> {
-    for (index, component) in path.iter().enumerate() {
-        if component.is_empty() {
-            return Err(invalid_target(format!(
-                "Invalid target specification: empty path component at position {}",
-                index + 1
-            )));
-        }
-    }
-
-    Ok(())
-}
-
-/// Materialize borrowed path components into owned strings for the parsed
-/// target.
-fn collect_path_components(path: Vec<&str>) -> Vec<String> {
-    path.into_iter().map(str::to_owned).collect()
 }
 
 /// Parse the first component of a target as either a path or a named
