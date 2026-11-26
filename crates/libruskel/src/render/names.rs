@@ -62,12 +62,7 @@ impl PublicPathIndex {
         };
         let mut active = BTreeSet::new();
         index.walk_children(crate_data, crate_data.root, "crate", &mut active);
-        for paths in index.by_id.values_mut() {
-            sort_paths(paths);
-        }
-        for paths in index.by_key.values_mut() {
-            sort_paths(paths);
-        }
+        index.sort_all_paths();
         index
     }
 
@@ -93,16 +88,20 @@ impl PublicPathIndex {
         };
         let mut active = BTreeSet::new();
         index.walk_raw_children(document, root, root_crate_id, "crate", &mut active);
-        for paths in index.by_id.values_mut() {
-            sort_paths(paths);
-        }
-        for paths in index.by_key.values_mut() {
-            sort_paths(paths);
-        }
-        for paths in index.module_reexports.values_mut() {
-            sort_paths(paths);
-        }
+        index.sort_all_paths();
         Ok(index)
+    }
+
+    /// Put every collected path list in catalogue order without duplicates.
+    fn sort_all_paths(&mut self) {
+        for paths in self
+            .by_id
+            .values_mut()
+            .chain(self.by_key.values_mut())
+            .chain(self.module_reexports.values_mut())
+        {
+            sort_paths(paths);
+        }
     }
 
     /// Expand external module re-exports using their owning crate's index.
