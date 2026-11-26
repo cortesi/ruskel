@@ -642,7 +642,6 @@ mod tests {
         sync::{Mutex, MutexGuard},
     };
 
-    use once_cell::sync::Lazy;
     use pretty_assertions::assert_eq;
     use sha2::{Digest, Sha256};
     use tempfile::tempdir;
@@ -674,7 +673,7 @@ mod tests {
         }
     }
 
-    static ENV_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     struct EnvVarGuard {
         key: &'static str,

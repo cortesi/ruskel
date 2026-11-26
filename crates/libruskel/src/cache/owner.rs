@@ -6,11 +6,10 @@ use std::{
     fs::File,
     num::NonZeroU64,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock, Weak},
+    sync::{Arc, LazyLock, Mutex, OnceLock, Weak},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -24,8 +23,8 @@ use super::{
 use crate::error::{Result, RuskelError};
 
 /// Weak registry that shares cache owners by canonical root.
-static OWNERS: Lazy<Mutex<HashMap<PathBuf, Weak<CacheOwner>>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+static OWNERS: LazyLock<Mutex<HashMap<PathBuf, Weak<CacheOwner>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Optional human-readable metadata for one hashed workspace entry.
 #[derive(Debug, Deserialize, Serialize)]

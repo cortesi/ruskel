@@ -5,9 +5,9 @@ use std::{
     io::Write,
     path::Path as FsPath,
     process::{Command, Stdio},
+    sync::LazyLock,
 };
 
-use once_cell::sync::Lazy;
 use regex::Regex;
 use rust_format::{Config, Formatter, RustFmt};
 use rustdoc_types::{
@@ -55,8 +55,9 @@ enum RenderProfile {
 /// upstream fixes this, update
 /// `rustdoc_still_emits_placeholder_for_new_style_macros` and consider removing
 /// this workaround. (No tracked rust-lang/rust issue is known at the moment.)
-static MACRO_PLACEHOLDER_REGEX: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\}\s*\{\s*\.\.\.\s*\}\s*$").expect("valid macro fallback pattern"));
+static MACRO_PLACEHOLDER_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\}\s*\{\s*\.\.\.\s*\}\s*$").expect("valid macro fallback pattern")
+});
 
 /// Retrieve an item from the crate index, returning an error if it is missing.
 fn must_get<'a>(crate_data: &'a Crate, id: &Id) -> Result<&'a Item> {

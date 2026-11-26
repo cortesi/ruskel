@@ -2654,7 +2654,6 @@ dependencies = [
  "dirs",
  "fs4",
  "hex",
- "once_cell",
  "pretty_assertions",
  "regex",
  "rust-format",

@@ -11,10 +11,9 @@ mod tests {
     };
 
     use libruskel::{CrateRequest, Result, Ruskel};
-    use once_cell::sync::Lazy;
     use tempfile::{TempDir, tempdir};
 
-    static ENV_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     struct CacheEnv {
         _lock: MutexGuard<'static, ()>,

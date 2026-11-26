@@ -22,7 +22,6 @@ cargo_toml = { workspace = true }
 dirs = { workspace = true }
 fs4 = { workspace = true }
 hex = { workspace = true }
-once_cell = { workspace = true }
 regex = { workspace = true }
 rust-format = { workspace = true }
 rustdoc-types = { workspace = true }
