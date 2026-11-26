@@ -108,14 +108,7 @@ impl RenderSelection {
 
     /// Restrict this selection to occurrences admitted by another selection.
     pub(crate) fn restrict_to(mut self, restriction: &Self) -> Self {
-        self.entries.retain(|id, flags| {
-            if !restriction.in_context(id) {
-                return false;
-            }
-            flags.matched &= restriction.in_context(id);
-            flags.expanded &= restriction.in_context(id);
-            true
-        });
+        self.entries.retain(|id, _| restriction.in_context(id));
         self.edges = restriction.edges.clone();
         self.module_docs = restriction.module_docs.clone();
         self
