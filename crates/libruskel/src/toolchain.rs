@@ -163,7 +163,7 @@ pub(crate) fn normalize_dated_nightly(name: &str) -> Option<String> {
 
 /// Parse the `host:` field from exact compiler version output.
 fn parse_host_target(stdout: &[u8]) -> Result<String> {
-    let value = String::from_utf8(stdout.to_vec()).map_err(|error| {
+    let value = str::from_utf8(stdout).map_err(|error| {
         RuskelError::Generate(format!("Invalid UTF-8 in compiler identity: {error}"))
     })?;
     value
@@ -178,7 +178,7 @@ fn parse_host_target(stdout: &[u8]) -> Result<String> {
 
 /// Parse a single absolute binary path from `rustup which` output.
 fn parse_binary_path(stdout: &[u8], binary: &str) -> Result<PathBuf> {
-    let value = String::from_utf8(stdout.to_vec()).map_err(|error| {
+    let value = str::from_utf8(stdout).map_err(|error| {
         RuskelError::Generate(format!("Invalid UTF-8 in '{binary}' path: {error}"))
     })?;
     let path = Path::new(value.trim());
@@ -221,7 +221,7 @@ fn ensure_success(output: &Output, failure_message: &str) -> Result<()> {
 
 /// Parse a `rustc --print sysroot` response into a trimmed filesystem path.
 fn parse_sysroot_path(stdout: &[u8]) -> Result<PathBuf> {
-    let sysroot = String::from_utf8(stdout.to_vec()).map_err(|error| {
+    let sysroot = str::from_utf8(stdout).map_err(|error| {
         RuskelError::Generate(format!("Invalid UTF-8 in sysroot path: {error}"))
     })?;
     Ok(PathBuf::from(sysroot.trim()))
