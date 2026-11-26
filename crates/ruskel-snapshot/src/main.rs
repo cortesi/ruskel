@@ -39,11 +39,12 @@ struct Cli {
     #[arg(long, value_name = "DIR", env = "RUSKEL_CACHE_DIR")]
     cache_dir: Option<PathBuf>,
 
-    /// Disable default features for all selected packages.
+    /// Disable default features of the selected packages. Defaults that
+    /// another workspace member requests stay enabled.
     #[arg(long)]
     no_default_features: bool,
 
-    /// Enable all features for all selected packages.
+    /// Enable all features of every workspace member.
     #[arg(long, conflicts_with_all = ["no_default_features", "features"])]
     all_features: bool,
 

@@ -134,6 +134,9 @@ mod tests {
     }
 
     /// Build a CLI command without Nextest's current-toolchain loader paths.
+    ///
+    /// Commands without `--cache-dir` use a cache below Cargo's test scratch
+    /// directory, never the user's default cache.
     fn cargo_binary(name: &str) -> Command {
         let mut command = match name {
             "ruskel-snapshot" => Command::new(env!("CARGO_BIN_EXE_ruskel-snapshot")),
@@ -155,6 +158,10 @@ mod tests {
         ] {
             command.env_remove(variable);
         }
+        command.env(
+            "RUSKEL_CACHE_DIR",
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join("ruskel-cache"),
+        );
         command
     }
 
@@ -283,6 +290,61 @@ mod tests {
             .collect::<Vec<_>>();
         entries.sort();
         assert_eq!(entries, ["alpha-api.rs", "beta-api.rs", "index.md"]);
+    }
+
+    #[test]
+    fn capture_resolves_features_for_the_workspace_and_ruskel_does_not() {
+        let root = tempdir().expect("fixture root");
+        write_library(
+            &root.path().join("crates/base"),
+            "base-api",
+            "[features]\nextra = []\n",
+            "pub struct Base;\n#[cfg(feature = \"extra\")] pub fn extra() {}\n",
+        );
+        write_library(
+            &root.path().join("crates/user"),
+            "user-api",
+            "[dependencies]\nbase-api = { path = \"../base\", features = [\"extra\"] }\n",
+            "pub use base_api::Base;\n",
+        );
+        let manifest = root.path().join("Cargo.toml");
+        fs::write(
+            &manifest,
+            "[workspace]\nmembers = [\"crates/base\", \"crates/user\"]\nresolver = \"3\"\n",
+        )
+        .expect("workspace manifest");
+        generate_lockfile(&manifest);
+        let cache = root.path().join("cache");
+        let cache = cache.to_str().expect("UTF-8 cache");
+        let base = root.path().join("crates/base");
+
+        // Capture selects only `base-api`, but another member enables `extra`.
+        let output = root.path().join("api");
+        let mut capture = cargo_binary("ruskel-snapshot");
+        capture
+            .args([
+                "--output",
+                output.to_str().expect("UTF-8 output"),
+                "--cache-dir",
+                cache,
+                "--toolchain",
+                TOOLCHAIN,
+                "--target",
+                &host_target(),
+            ])
+            .arg(&base);
+        success_stdout(&mut capture);
+        let snapshot = fs::read_to_string(output.join("base-api.rs")).expect("base snapshot");
+        assert!(snapshot.contains("pub fn extra()"), "{snapshot}");
+
+        // Ordinary rendering keeps the selected package's own features.
+        let mut ordinary = cargo_binary("ruskel");
+        ordinary
+            .args(["--no-page", "--cache-dir", cache])
+            .arg(&base);
+        let rendered = success_stdout(&mut ordinary);
+        assert!(rendered.contains("pub struct Base"), "{rendered}");
+        assert!(!rendered.contains("fn extra"), "{rendered}");
     }
 
     #[test]

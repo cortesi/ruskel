@@ -289,6 +289,10 @@ impl Ruskel {
     ///
     /// Snapshot capture uses this instance's cache, offline, and silent
     /// settings. Interactive rendering options do not affect the artifact.
+    ///
+    /// Cargo resolves features once for each workspace, so a package's
+    /// snapshot shows the features that the workspace build enables for it.
+    /// Other inspection methods use the features of the selected package.
     pub fn capture_snapshot(&self, request: &SnapshotRequest) -> crate::Result<ApiSnapshot>;
 
     /// Remove cache-owned build data when no request is active.

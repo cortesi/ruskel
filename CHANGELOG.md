@@ -1,5 +1,11 @@
 # Unreleased
 
+- [change] Resolve Cargo features once for the whole workspace during snapshot
+  capture, so each dependency is built once per capture. A package's snapshot
+  now shows the features that the workspace build enables for it, which can be
+  more than its own defaults. Regenerating existing snapshots can show these
+  features. Other `ruskel` commands and the MCP server keep per-package
+  features.
 - [change] Replace workspace API snapshots with crate cards and `api/index.md`.
   Resolve public names by item identity, group methods with their types, and
   show workspace edges and exposed crates for API review.

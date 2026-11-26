@@ -100,6 +100,9 @@ fn capture_package(
             toolchain: context.profile.toolchain().to_string(),
             target: Some(context.profile.target().to_string()),
             locked: true,
+            // Every package of one workspace shares one feature resolution,
+            // so each dependency is built once per capture.
+            workspace_feature_unification: true,
             cache: context.cache.clone(),
         },
     )

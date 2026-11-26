@@ -20,8 +20,9 @@ all workspace packages. Binary-only packages are reported as skipped. To select
 specific packages, omit `--workspace` and pass `Cargo.toml` files or directories.
 
 Each capture uses `nightly`, its current host target, and default Cargo features
-unless you pass explicit options. Updating the nightly toolchain can change the
-generated snapshot:
+unless you pass explicit options. Capture resolves these features for the whole
+workspace, as [Feature resolution](#feature-resolution) describes. Updating the
+nightly toolchain can change the generated snapshot:
 
 ```sh
 ruskel-snapshot --workspace --output ./api
@@ -58,6 +59,37 @@ ruskel-snapshot --no-default-features --features libruskel/extra --output ./api 
 
 `--all-features` conflicts with `--no-default-features` and `--features`.
 `--no-default-features` can be used with `--features`.
+
+## Feature resolution
+
+Capture runs one `cargo rustdoc` command for each selected package. Ruskel sets
+Cargo's unstable `feature-unification = "workspace"` mode for these commands.
+Cargo then resolves features once for the whole Cargo workspace, as if the
+command selected every member. The packages of one workspace share one feature
+set, so Cargo builds each dependency once and not once for each package.
+
+A snapshot thus records the features that the workspace build enables for a
+package. This set can be larger than the defaults of the package. For example,
+if one member enables an optional feature of another member, the snapshot of
+the second member includes the items of that feature. This also applies to
+members that the capture does not select, such as the packages of other
+projects in the same Cargo workspace.
+
+The capture options apply to this workspace build:
+
+- `--all-features` enables every feature of every workspace member. This
+  includes members that a captured package uses as dependencies.
+- `--no-default-features` disables the defaults of the captured package. If
+  another workspace member depends on this package with default features,
+  Cargo keeps the defaults enabled.
+- `--features package/feature` applies only to the command for that package.
+  If the feature changes the features of a dependency, Cargo builds that
+  dependency again for this package.
+
+Ruskel sets the mode through Cargo environment variables. These values replace
+inherited values and take precedence over Cargo configuration files. A Cargo
+that does not support the mode ignores them and resolves features for each
+package separately.
 
 ## Read a catalogue
 

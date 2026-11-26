@@ -5,7 +5,7 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::Output,
+    process::{Command, Output},
     result,
 };
 
@@ -340,6 +340,12 @@ pub struct CrateReadOptions {
     pub(crate) target: Option<String>,
     /// Whether Cargo must use the existing lockfile without changes.
     pub(crate) locked: bool,
+    /// Whether Cargo resolves features once for the whole workspace.
+    ///
+    /// Snapshot capture sets this so that its per-package builds share one
+    /// feature resolution and reuse each other's dependency artifacts. Other
+    /// callers leave it unset, so that a member renders with its own features.
+    pub(crate) workspace_feature_unification: bool,
     /// Dedicated cache handle for non-standard-library builds.
     pub(crate) cache: CacheHandle,
 }
@@ -371,6 +377,18 @@ enum PackageTarget {
     /// One named binary target.
     Bin(String),
 }
+
+/// Cargo configuration that resolves features once for the whole workspace.
+///
+/// Cargo ignores unknown `[unstable]` keys, so a Cargo without this feature
+/// resolves features per package, where an unknown `-Z feature-unification`
+/// flag would fail. Capture sets both values: they replace inherited values,
+/// which could otherwise select another mode or fail on an invalid value, and
+/// environment values take precedence over Cargo configuration files.
+const WORKSPACE_FEATURE_UNIFICATION: [(&str, &str); 2] = [
+    ("CARGO_UNSTABLE_FEATURE_UNIFICATION", "true"),
+    ("CARGO_RESOLVER_FEATURE_UNIFICATION", "workspace"),
+];
 
 /// Complete local command description for one rustdoc JSON build.
 #[derive(Debug)]
@@ -464,23 +482,37 @@ impl RustdocInvocation {
         json_path.push(target_name.replace('-', "_"));
         json_path.set_extension("json");
 
+        let mut envs = vec![(
+            OsString::from("CARGO_BUILD_BUILD_DIR"),
+            build_dir.as_os_str().to_owned(),
+        )];
+        if options.workspace_feature_unification {
+            envs.extend(
+                WORKSPACE_FEATURE_UNIFICATION
+                    .iter()
+                    .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+            );
+        }
+
         Self {
             program: OsString::from("rustup"),
             args,
-            envs: vec![(
-                OsString::from("CARGO_BUILD_BUILD_DIR"),
-                build_dir.as_os_str().to_owned(),
-            )],
+            envs,
             json_path,
         }
     }
 
-    /// Execute the command and capture both output streams.
-    fn run(&self) -> io::Result<Output> {
+    /// Build the child command. Explicit values replace inherited ones.
+    fn command(&self) -> Command {
         let mut command = cargo_env::command(&self.program);
         command.args(&self.args).envs(self.envs.iter().cloned());
         remove_loader_paths(&mut command);
-        command.output()
+        command
+    }
+
+    /// Execute the command and capture both output streams.
+    fn run(&self) -> io::Result<Output> {
+        self.command().output()
     }
 
     /// Return command arguments for exact-order tests.
@@ -779,8 +811,87 @@ mod tests {
             toolchain: "nightly-2026-08-31".to_string(),
             target: Some("aarch64-apple-darwin".to_string()),
             locked: true,
+            workspace_feature_unification: false,
             cache: CacheHandle::new(None),
         }
+    }
+
+    /// Return the invocation environment as lossy strings.
+    fn invocation_envs(invocation: &RustdocInvocation) -> Vec<(String, String)> {
+        invocation
+            .envs
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.to_string_lossy().into_owned(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rustdoc_invocation_sets_feature_unification_only_when_requested() {
+        let mut options = command_options();
+        let invocation = |options: &CrateReadOptions| {
+            RustdocInvocation::new(
+                Path::new("/work/Cargo.toml"),
+                &PackageTarget::Lib,
+                "library",
+                false,
+                true,
+                options,
+                Path::new("/cache/build"),
+            )
+        };
+
+        let ordinary = invocation(&options);
+        assert_eq!(
+            invocation_envs(&ordinary),
+            [(
+                "CARGO_BUILD_BUILD_DIR".to_string(),
+                "/cache/build".to_string()
+            )]
+        );
+
+        options.workspace_feature_unification = true;
+        let unified = invocation(&options);
+        assert_eq!(
+            invocation_envs(&unified),
+            [
+                ("CARGO_BUILD_BUILD_DIR", "/cache/build"),
+                ("CARGO_UNSTABLE_FEATURE_UNIFICATION", "true"),
+                ("CARGO_RESOLVER_FEATURE_UNIFICATION", "workspace"),
+            ]
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+        );
+        assert!(
+            unified.args().eq(ordinary.args()),
+            "unification changes only the environment"
+        );
+
+        let command = unified.command();
+        let explicit: Vec<_> = command
+            .get_envs()
+            .filter(|(name, _)| name.to_string_lossy().ends_with("_FEATURE_UNIFICATION"))
+            .map(|(name, value)| (name.to_owned(), value.map(OsStr::to_owned)))
+            .collect();
+        assert_eq!(
+            explicit,
+            [
+                ("CARGO_RESOLVER_FEATURE_UNIFICATION", "workspace"),
+                ("CARGO_UNSTABLE_FEATURE_UNIFICATION", "true"),
+            ]
+            .map(|(name, value)| (OsString::from(name), Some(OsString::from(value)))),
+            "the child sets both values instead of inheriting them"
+        );
+        assert!(
+            !ordinary
+                .command()
+                .get_envs()
+                .any(|(name, _)| name.to_string_lossy().ends_with("_FEATURE_UNIFICATION")),
+            "ordinary builds keep Cargo's own feature resolution"
+        );
     }
 
     #[test]

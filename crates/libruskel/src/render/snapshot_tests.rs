@@ -192,6 +192,7 @@ fn inspect_fixture(root: &Path) -> Result<Crate> {
             toolchain: SNAPSHOT_TOOLCHAIN.to_string(),
             target: None,
             locked: true,
+            workspace_feature_unification: false,
             cache: CacheHandle::new(Some(root.join("cache"))),
         },
     )?
