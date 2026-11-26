@@ -133,7 +133,7 @@ struct Cli {
     #[arg(long, default_value_t = false)]
     verbose: bool,
 
-    /// Run as an MCP server on stdout
+    /// Run as an MCP server over stdio, or over TCP with --addr
     #[arg(long, default_value_t = false)]
     mcp: bool,
 
