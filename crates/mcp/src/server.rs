@@ -307,23 +307,15 @@ impl RuskelServer {
 
 /// Resolve search domains from optional MCP parameters, rejecting invalid
 /// tokens.
+///
+/// An omitted or empty list selects no domain, so the search uses its default
+/// domains.
 fn resolve_search_domains(search_spec: Option<&[String]>) -> StdResult<SearchDomain, String> {
-    let Some(search_spec) = search_spec else {
-        return Ok(SearchDomain::default());
-    };
-    if search_spec.is_empty() {
-        return Ok(SearchDomain::default());
-    }
-
-    let mut domains = SearchDomain::empty();
-    for token in search_spec {
-        domains |= SearchDomain::parse(token)?;
-    }
-    if domains.is_empty() {
-        Ok(SearchDomain::default())
-    } else {
-        Ok(domains)
-    }
+    search_spec
+        .unwrap_or_default()
+        .iter()
+        .map(|token| SearchDomain::parse(token))
+        .collect()
 }
 
 /// Serve the ruskel MCP API over TCP or stdio depending on configuration.
@@ -363,15 +355,25 @@ pub async fn run_mcp_server(
 
 #[cfg(test)]
 mod tests {
-    use libruskel::{CrateRequest, SearchDomain};
+    use libruskel::{CrateRequest, SearchDomain, SearchOptions};
 
     use super::{RuskelServerDefaults, RuskelSkeletonTool, resolve_search_domains};
 
     #[test]
-    fn resolve_search_domains_defaults_when_missing() {
+    fn omitted_search_domains_use_the_search_defaults() {
+        for spec in [None, Some(&[][..])] {
+            let domains = resolve_search_domains(spec).expect("no tokens");
+            let options = SearchOptions::configured("query", domains, false, true);
+            assert_eq!(options.domains, SearchDomain::default());
+        }
+    }
+
+    #[test]
+    fn resolve_search_domains_unions_tokens() {
+        let tokens = [String::from("path"), String::from("names")];
         assert_eq!(
-            resolve_search_domains(None).expect("default domains"),
-            SearchDomain::default()
+            resolve_search_domains(Some(&tokens)).expect("valid tokens"),
+            SearchDomain::PATHS | SearchDomain::NAMES
         );
     }
 
