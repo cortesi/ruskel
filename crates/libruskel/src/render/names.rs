@@ -16,7 +16,6 @@ use rustdoc_types::{Crate, Id, ItemEnum, Path, Visibility};
 use serde_json::Value;
 
 use crate::{
-    crateutils::render_generic_args,
     error::{Result, RuskelError},
     toolchain::toolchain_binary,
 };
@@ -561,7 +560,7 @@ impl NamePlan {
     }
 
     /// Resolve the base of a path and record its use in the file.
-    pub(crate) fn base_name(&self, path: &Path) -> Option<String> {
+    fn base_name(&self, path: &Path) -> Option<String> {
         let candidate = self.candidates.get(&path.id)?;
         let mut state = self.state.borrow_mut();
         state.used.insert(path.id);
@@ -572,19 +571,6 @@ impl NamePlan {
                 .cloned()
                 .unwrap_or_else(|| candidate.full_path.clone()),
         )
-    }
-
-    /// Resolve a complete path, including generic arguments.
-    pub(crate) fn render_path(&self, path: &Path) -> String {
-        let base = self
-            .base_name(path)
-            .unwrap_or_else(|| path.path.replace("$crate::", ""));
-        let args = path
-            .args
-            .as_ref()
-            .map(|args| render_generic_args(args))
-            .unwrap_or_default();
-        format!("{base}{args}")
     }
 
     /// Source path to render for a public re-export of an external item.
@@ -1239,7 +1225,7 @@ mod tests {
         };
         let local = PublicPathIndex::build(&data);
         let plan = NamePlan::new(&data, &local, &[], &[standard], &BTreeMap::new())?;
-        let output = plan.render(|| Ok(plan.render_path(&path(10, "Error"))))?;
+        let output = plan.render(|| Ok(render_path(&path(10, "Error"))))?;
         assert_eq!(output, "std::error::Error");
         assert!(plan.use_block().is_empty());
         Ok(())

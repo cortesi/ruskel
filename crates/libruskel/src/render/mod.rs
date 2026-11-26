@@ -1284,10 +1284,13 @@ impl RenderState<'_, '_> {
             if let Some(name) = derive_trait_name(impl_)
                 .filter(|_| !self.is_snapshot() || !self.is_local_trait(impl_))
             {
-                let resolved = self
-                    .name_plan
+                // A catalogue render resolves the trait path through its
+                // active name plan.
+                let resolved = impl_
+                    .trait_
                     .as_ref()
-                    .and_then(|plan| impl_.trait_.as_ref().map(|path| plan.render_path(path)));
+                    .filter(|_| self.name_plan.is_some())
+                    .map(render_path);
                 inline_traits.push(resolved.unwrap_or_else(|| name.to_string()));
             }
         }
