@@ -110,8 +110,9 @@ pub fn item_signature(crate_data: &Crate, item: &Item, kind: SearchItemKind) -> 
         ),
         (ItemEnum::Static(static_), SearchItemKind::Static) => Some(
             format!(
-                "{}static {}: {}",
+                "{}static {}{}: {}",
                 render_vis(item),
+                if static_.is_mutable { "mut " } else { "" },
                 render_name(item),
                 render_type(&static_.type_)
             )

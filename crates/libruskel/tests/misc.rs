@@ -4,7 +4,39 @@ mod utils;
 
 #[cfg(test)]
 mod tests {
+    use libruskel::{CrateRequest, SearchDomain, SearchOptions};
+
     use super::utils::*;
+
+    #[test]
+    fn test_render_mutable_static() {
+        rt_idemp(
+            r#"
+                pub static mut COUNTER: u32 = 0;
+                pub static LIMIT: u32 = 8;
+            "#,
+        );
+    }
+
+    #[test]
+    fn search_signature_of_mutable_static_keeps_mut() {
+        let (_workspace, target) = create_test_crate("pub static mut COUNTER: u32 = 0;", false);
+        let (_cache, ruskel) = isolated_ruskel();
+        let options = SearchOptions::configured("COUNTER", SearchDomain::NAMES, false, true);
+        let response = ruskel
+            .search(&target, &CrateRequest::default(), &options)
+            .unwrap();
+        let counter = response
+            .results
+            .iter()
+            .find(|result| result.path_string.ends_with("::COUNTER"))
+            .expect("mutable static search result");
+        assert_eq!(
+            counter.signature.as_deref(),
+            Some("pub static mut COUNTER: u32")
+        );
+    }
+
     #[test]
     fn test_render_constant() {
         rt(

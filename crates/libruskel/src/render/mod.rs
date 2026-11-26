@@ -1975,18 +1975,13 @@ impl RenderState<'_, '_> {
     fn render_static(&self, item: &Item) -> Result<String> {
         let static_ = try_extract_item!(item, ItemEnum::Static)?;
         let mut output = self.item_prefix(item)?;
-        let mut signature =
-            signature::item_signature(self.crate_data, item, SearchItemKind::Static).ok_or_else(
-                || {
-                    RuskelError::Generate(format!(
-                        "failed to build static signature for '{}'",
-                        render_name(item)
-                    ))
-                },
-            )?;
-        if static_.is_mutable {
-            signature = signature.replacen("static ", "static mut ", 1);
-        }
+        let signature = signature::item_signature(self.crate_data, item, SearchItemKind::Static)
+            .ok_or_else(|| {
+                RuskelError::Generate(format!(
+                    "failed to build static signature for '{}'",
+                    render_name(item)
+                ))
+            })?;
         output.push_str(&format!(
             "{signature} = {};\n\n",
             render_expression(&static_.expr)
