@@ -66,6 +66,18 @@ fn must_get<'a>(crate_data: &'a Crate, id: &Id) -> Result<&'a Item> {
         .ok_or_else(|| RuskelError::ItemNotFound(format!("{id:?}")))
 }
 
+/// Whether an indexed item belongs to the crate being rendered.
+fn is_local_item(crate_data: &Crate, id: &Id) -> bool {
+    let root_crate_id = crate_data
+        .index
+        .get(&crate_data.root)
+        .map(|root| root.crate_id);
+    crate_data
+        .index
+        .get(id)
+        .is_some_and(|item| Some(item.crate_id) == root_crate_id)
+}
+
 /// Whether rustdoc identifies an external item without an inline definition.
 fn is_external_reference(crate_data: &Crate, id: Id) -> bool {
     !crate_data.index.contains_key(&id)
@@ -268,23 +280,14 @@ fn first_public_type_in_args(
 /// Find a public local type within a type expression.
 fn first_public_type(ty: &Type, paths: &names::PublicPathIndex, crate_data: &Crate) -> Option<Id> {
     match ty {
-        Type::ResolvedPath(path) => {
-            let root_crate_id = crate_data
-                .index
-                .get(&crate_data.root)
-                .map(|root| root.crate_id);
-            crate_data
-                .index
-                .get(&path.id)
-                .filter(|item| Some(item.crate_id) == root_crate_id)
-                .and_then(|_| paths.canonical_path(path.id))
-                .map(|_| path.id)
-                .or_else(|| {
-                    path.args
-                        .as_ref()
-                        .and_then(|args| first_public_type_in_args(args, paths, crate_data))
-                })
-        }
+        Type::ResolvedPath(path) => (is_local_item(crate_data, &path.id)
+            && paths.canonical_path(path.id).is_some())
+        .then_some(path.id)
+        .or_else(|| {
+            path.args
+                .as_ref()
+                .and_then(|args| first_public_type_in_args(args, paths, crate_data))
+        }),
         Type::Tuple(types) => types
             .iter()
             .find_map(|ty| first_public_type(ty, paths, crate_data)),
@@ -855,19 +858,11 @@ impl RenderState<'_, '_> {
                 if !trait_.is_dyn_compatible {
                     output.push_str("// Not dyn-compatible.\n");
                 }
-                let root_crate_id = self
-                    .crate_data
-                    .index
-                    .get(&self.crate_data.root)
-                    .map(|root| root.crate_id);
                 let sealed = trait_.bounds.iter().any(|bound| {
                     let GenericBound::TraitBound { trait_, .. } = bound else {
                         return false;
                     };
-                    self.crate_data
-                        .index
-                        .get(&trait_.id)
-                        .is_some_and(|supertrait| Some(supertrait.crate_id) == root_crate_id)
+                    is_local_item(self.crate_data, &trait_.id)
                         && self
                             .public_paths
                             .as_ref()
@@ -962,17 +957,10 @@ impl RenderState<'_, '_> {
 
     /// Check whether an impl names a trait defined by the captured crate.
     fn is_local_trait(&self, impl_: &Impl) -> bool {
-        let root_crate_id = self
-            .crate_data
-            .index
-            .get(&self.crate_data.root)
-            .map(|root| root.crate_id);
-        impl_.trait_.as_ref().is_some_and(|trait_| {
-            self.crate_data
-                .index
-                .get(&trait_.id)
-                .is_some_and(|item| Some(item.crate_id) == root_crate_id)
-        })
+        impl_
+            .trait_
+            .as_ref()
+            .is_some_and(|trait_| is_local_item(self.crate_data, &trait_.id))
     }
 
     /// Determine whether a module should emit a `//!` doc comment header.
@@ -2048,19 +2036,9 @@ impl RenderState<'_, '_> {
             let ItemEnum::Impl(impl_) = &item.inner else {
                 continue;
             };
-            let root_crate_id = self
-                .crate_data
-                .index
-                .get(&self.crate_data.root)
-                .map(|root| root.crate_id);
             let local_blanket_trait = impl_.blanket_impl.is_some()
-                && Some(item.crate_id) == root_crate_id
-                && impl_.trait_.as_ref().is_some_and(|trait_| {
-                    self.crate_data
-                        .index
-                        .get(&trait_.id)
-                        .is_some_and(|trait_item| Some(trait_item.crate_id) == root_crate_id)
-                })
+                && is_local_item(self.crate_data, &item.id)
+                && self.is_local_trait(impl_)
                 && !impl_.is_synthetic;
             if !self.should_render_impl(impl_) && !local_blanket_trait {
                 continue;
@@ -2122,13 +2100,7 @@ impl RenderState<'_, '_> {
     fn snapshot_impl_owner(&self, impl_: &Impl) -> Option<Id> {
         let paths = self.public_paths.as_ref()?;
         if let Type::ResolvedPath(path) = &impl_.for_
-            && let Some(item) = self.crate_data.index.get(&path.id)
-            && Some(item.crate_id)
-                == self
-                    .crate_data
-                    .index
-                    .get(&self.crate_data.root)
-                    .map(|root| root.crate_id)
+            && is_local_item(self.crate_data, &path.id)
         {
             return paths.is_public(path.id).then_some(path.id);
         }
@@ -2142,15 +2114,7 @@ impl RenderState<'_, '_> {
             .trait_
             .as_ref()
             .filter(|path| {
-                paths.canonical_path(path.id).is_some()
-                    && self.crate_data.index.get(&path.id).is_some_and(|item| {
-                        Some(item.crate_id)
-                            == self
-                                .crate_data
-                                .index
-                                .get(&self.crate_data.root)
-                                .map(|root| root.crate_id)
-                    })
+                paths.canonical_path(path.id).is_some() && is_local_item(self.crate_data, &path.id)
             })
             .map(|path| path.id)
     }
