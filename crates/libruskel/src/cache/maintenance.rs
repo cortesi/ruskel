@@ -457,18 +457,16 @@ fn enforce_budget(
         })
         .collect();
     let mut usage = inventory.recognized_usage();
-    if usage <= budget.limit_bytes || candidates.len() <= 1 {
+    if usage <= budget.limit_bytes {
         return Ok(());
     }
     candidates.sort_by_key(|(_, last_use)| *last_use);
-    let newest = candidates
-        .iter()
-        .max_by_key(|(_, last_use)| *last_use)
-        .map(|(candidate, _)| candidate.path.clone());
+    // Always keep the most recently used workspace.
+    candidates.pop();
 
     for (candidate, _) in candidates {
-        if usage <= budget.target_bytes || newest.as_ref() == Some(&candidate.path) {
-            continue;
+        if usage <= budget.target_bytes {
+            break;
         }
         let lock_path = layout.workspace_lock(&candidate.identity);
         let Some(lease) = layout.try_lock_exclusive(&lock_path)? else {
