@@ -139,6 +139,24 @@ mod tests {
             .expect("tool response should contain text")
     }
 
+    /// Assert that a tool call failed, either at the protocol level or with an
+    /// error response.
+    fn assert_rejected(result: Result<CallToolResult>) {
+        if let Ok(call_result) = result {
+            assert!(
+                call_result.is_error.unwrap_or(false)
+                    || call_result.content.iter().any(|content| {
+                        if let ContentBlock::Text(text) = content {
+                            text.text.contains("Invalid parameters")
+                                || text.text.contains("Failed to generate")
+                        } else {
+                            false
+                        }
+                    })
+            );
+        }
+    }
+
     #[test]
     fn rustdoc_json_prerequisite_rejects_missing_component() {
         assert_eq!(
@@ -380,26 +398,7 @@ mod tests {
         let args = Arguments::from_struct(arguments).expect("invalid arguments struct");
         let result = client.call_tool("ruskel", args).await;
 
-        // Should get an error response in the content
-        match result {
-            Ok(call_result) => {
-                // Check if it's an error response
-                assert!(
-                    call_result.is_error.unwrap_or(false)
-                        || call_result.content.iter().any(|c| {
-                            if let ContentBlock::Text(text) = c {
-                                text.text.contains("Invalid parameters")
-                                    || text.text.contains("Failed to generate")
-                            } else {
-                                false
-                            }
-                        })
-                );
-            }
-            Err(_) => {
-                // This is also acceptable - the tool call failed
-            }
-        }
+        assert_rejected(result);
 
         // Clean up
         terminate_child(&mut child)
@@ -514,26 +513,7 @@ mod tests {
         });
 
         let args = Arguments::from_struct(invalid_args).expect("invalid arguments struct");
-        let result = client.call_tool("ruskel", args).await;
-        match result {
-            Ok(call_result) => {
-                // Check if it's an error response
-                assert!(
-                    call_result.is_error.unwrap_or(false)
-                        || call_result.content.iter().any(|c| {
-                            if let ContentBlock::Text(text) = c {
-                                text.text.contains("Invalid parameters")
-                                    || text.text.contains("Failed to generate")
-                            } else {
-                                false
-                            }
-                        })
-                );
-            }
-            Err(_) => {
-                // This is also acceptable - the tool call failed
-            }
-        }
+        assert_rejected(client.call_tool("ruskel", args).await);
 
         // 5. Valid request after another error
         let final_args = json!({
@@ -578,13 +558,7 @@ mod tests {
             .expect("Failed to call tool");
 
         assert_eq!(result.is_error, Some(true));
-        assert!(result.content.iter().any(|content| {
-            if let ContentBlock::Text(text) = content {
-                text.text.contains("invalid search domain 'bogus'")
-            } else {
-                false
-            }
-        }));
+        assert!(response_text(&result).contains("invalid search domain 'bogus'"));
 
         terminate_child(&mut child)
             .await
