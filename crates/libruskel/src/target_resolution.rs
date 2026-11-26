@@ -352,12 +352,20 @@ impl ResolvedTarget {
     }
 
     /// Resolve a `Target` into a fully-qualified location and filter path.
-    fn from_target(target: Target, offline: bool) -> Result<Self> {
+    ///
+    /// `std_display` is the crate name to display when the target was a `std`
+    /// re-export path that now names the crate that owns the item.
+    fn from_target(target: Target, std_display: Option<&str>, offline: bool) -> Result<Self> {
         match target.entrypoint {
             Entrypoint::Path(path) => Self::from_path_entry(path, &target.path, offline),
-            Entrypoint::Name { name, version } => {
-                Self::from_named_entry(&name, version, &target.path, offline)
-            }
+            Entrypoint::Name {
+                name,
+                version: Some(version),
+            } => Self::from_dummy_crate(&name, Some(version), &target.path, offline),
+            Entrypoint::Name {
+                name,
+                version: None,
+            } => Self::from_named_entry(&name, std_display, &target.path, offline),
         }
     }
 
@@ -407,25 +415,23 @@ impl ResolvedTarget {
         )))
     }
 
-    /// Resolve a named entrypoint against std, workspace, dependencies, or
-    /// crates.io.
+    /// Resolve an unversioned named entrypoint against std, workspace,
+    /// dependencies, or crates.io.
     fn from_named_entry(
         name: &str,
-        version: Option<Version>,
+        std_display: Option<&str>,
         target_path: &[String],
         offline: bool,
     ) -> Result<Self> {
-        if let Some(std_target) = Self::resolve_std_crate(name, None, target_path) {
+        if let Some(std_target) = Self::resolve_std_crate(name, std_display, target_path) {
             return Ok(std_target);
         }
         Self::reject_std_module_name(name)?;
 
         let current_dir = env::current_dir()?;
         match ManifestContext::nearest(&current_dir) {
-            Some(context) => {
-                Self::from_manifest_root(&context, name, version, target_path, offline)
-            }
-            None => Self::from_dummy_crate(name, version, target_path, offline),
+            Some(context) => Self::from_manifest_root(&context, name, target_path, offline),
+            None => Self::from_dummy_crate(name, None, target_path, offline),
         }
     }
 
@@ -433,7 +439,6 @@ impl ResolvedTarget {
     fn from_manifest_root(
         context: &ManifestContext,
         name: &str,
-        version: Option<Version>,
         target_path: &[String],
         offline: bool,
     ) -> Result<Self> {
@@ -445,7 +450,7 @@ impl ResolvedTarget {
             return Ok(Self::new(source, target_path));
         }
 
-        Self::from_dummy_crate(name, version, target_path, offline)
+        Self::from_dummy_crate(name, None, target_path, offline)
     }
 
     /// Resolve a module path starting from a specific Rust source file.
@@ -632,38 +637,11 @@ fn identify_root_target(
 
 /// Parse a textual target specification into a `ResolvedTarget`.
 pub fn resolve_target(target_str: &str, offline: bool) -> Result<ResolvedTarget> {
-    let (resolved_target_str, original_crate) =
-        if let Some(mapped) = stdlib::resolve_reexport(target_str) {
-            let original = target_str.split("::").next().unwrap_or("std");
-            (mapped, Some(original.to_string()))
-        } else {
-            (target_str.to_string(), None)
-        };
-
-    let target = Target::parse(&resolved_target_str)?;
-
-    match &target.entrypoint {
-        Entrypoint::Path(_) => ResolvedTarget::from_target(target, offline),
-        Entrypoint::Name { name, version } => {
-            if version.is_some() {
-                return ResolvedTarget::from_dummy_crate(
-                    name,
-                    version.clone(),
-                    &target.path,
-                    offline,
-                );
-            }
-
-            if let Some(std_target) =
-                ResolvedTarget::resolve_std_crate(name, original_crate.as_deref(), &target.path)
-            {
-                return Ok(std_target);
-            }
-            ResolvedTarget::reject_std_module_name(name)?;
-
-            ResolvedTarget::from_target(target, offline)
-        }
-    }
+    let (resolved_target_str, std_display) = match stdlib::resolve_reexport(target_str) {
+        Some(mapped) => (mapped, Some("std")),
+        None => (target_str.to_string(), None),
+    };
+    ResolvedTarget::from_target(Target::parse(&resolved_target_str)?, std_display, offline)
 }
 
 /// Convert a package name into its canonical import form by replacing hyphens.
@@ -1071,7 +1049,6 @@ target_only = { package = "target-package", path = "../dependencies/target-packa
         let resolved = ResolvedTarget::from_manifest_root(
             &context,
             "renamed_alias",
-            None,
             &["RenamedItem".to_string()],
             true,
         )?;
@@ -1355,7 +1332,6 @@ shared = { package = "shared-package", version = "=2.0.0" }
         let resolved = ResolvedTarget::from_manifest_root(
             &context,
             "local_registry_crate",
-            None,
             &["RegistryFixture".to_string()],
             true,
         )?;
@@ -1384,6 +1360,7 @@ shared = { package = "shared-package", version = "=2.0.0" }
                 entrypoint: Entrypoint::Path(alias),
                 path: Vec::new(),
             },
+            None,
             true,
         )?;
 
@@ -1637,7 +1614,7 @@ shared = { package = "shared-package", version = "=2.0.0" }
         ];
 
         for (i, (target, expected_result, expected_filter)) in test_cases.into_iter().enumerate() {
-            let result = ResolvedTarget::from_target(target, true);
+            let result = ResolvedTarget::from_target(target, None, true);
 
             match (result, expected_result) {
                 (Ok(resolved), ExpectedResult::Path(expected)) => {
@@ -1702,6 +1679,7 @@ edition = "2024"
                     entrypoint: Entrypoint::Path(path),
                     path: vec![suffix.to_string()],
                 },
+                None,
                 true,
             )?;
             assert_eq!(resolved.filter, suffix);
@@ -1749,6 +1727,7 @@ path = "src/custom_bin.rs"
                     entrypoint: Entrypoint::Path(path),
                     path: vec![suffix.to_string()],
                 },
+                None,
                 true,
             )?;
             assert_eq!(resolved.filter, suffix);
@@ -1772,6 +1751,7 @@ path = "src/custom_bin.rs"
                 entrypoint: Entrypoint::Path(package.join("src/foo/mod.rs")),
                 path: vec!["Nested".to_string()],
             },
+            None,
             true,
         )?;
         assert_eq!(nested.filter, "foo::Nested");
@@ -1782,6 +1762,7 @@ path = "src/custom_bin.rs"
                 entrypoint: Entrypoint::Path(package.join("src/mod.rs")),
                 path: Vec::new(),
             },
+            None,
             true,
         )?;
         assert_eq!(root_mod.filter, "mod");
@@ -1816,6 +1797,7 @@ path = "src/shared.rs"
                 entrypoint: Entrypoint::Path(package.join("src/shared.rs")),
                 path: Vec::new(),
             },
+            None,
             true,
         )
         .expect_err("shared Cargo roots should be ambiguous");
