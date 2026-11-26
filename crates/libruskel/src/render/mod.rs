@@ -1460,8 +1460,7 @@ impl RenderState<'_, '_> {
                     || self.selection_context_contains(item_id))
                     && (is_trait_impl || self.is_visible(item))
                 {
-                    let rendered =
-                        self.render_impl_item(item, expand_children, is_trait_impl, async_policy)?;
+                    let rendered = self.render_impl_item(item, is_trait_impl, async_policy)?;
                     if !rendered.is_empty() {
                         let category = match &item.inner {
                             ItemEnum::AssocType { .. } | ItemEnum::TypeAlias(_) => 0,
@@ -1495,17 +1494,14 @@ impl RenderState<'_, '_> {
     }
 
     /// Render the item inside an impl block.
+    ///
+    /// Callers apply the selection to impl members before calling.
     fn render_impl_item(
         &self,
         item: &Item,
-        include_all: bool,
         is_trait_impl: bool,
         async_policy: Option<async_trait::AsyncTraitPolicy>,
     ) -> Result<String> {
-        if !include_all && !self.selection_context_contains(&item.id) {
-            return Ok(String::new());
-        }
-
         let rendered = match &item.inner {
             ItemEnum::Function(_) => self.render_function(item, false, async_policy)?,
             ItemEnum::Constant { .. } => self.render_constant(item)?,
@@ -1706,7 +1702,7 @@ impl RenderState<'_, '_> {
                 if !selection_active || expand_children || self.selection_context_contains(item_id)
                 {
                     let item = must_get(self.crate_data, item_id)?;
-                    let fragment = self.render_trait_item(item, expand_children, async_policy)?;
+                    let fragment = self.render_trait_item(item, async_policy)?;
                     if !fragment.is_empty() {
                         members.push(canonical::CanonicalItemKey::new(
                             self.crate_data,
@@ -1725,11 +1721,7 @@ impl RenderState<'_, '_> {
                 if !selection_active || expand_children || self.selection_context_contains(item_id)
                 {
                     let item = must_get(self.crate_data, item_id)?;
-                    output.push_str(&self.render_trait_item(
-                        item,
-                        expand_children,
-                        async_policy,
-                    )?);
+                    output.push_str(&self.render_trait_item(item, async_policy)?);
                 }
             }
         }
@@ -1749,15 +1741,13 @@ impl RenderState<'_, '_> {
     }
 
     /// Render an item contained within a trait (method, associated type, etc.).
+    ///
+    /// Callers apply the selection to trait members before calling.
     fn render_trait_item(
         &self,
         item: &Item,
-        include_all: bool,
         async_policy: Option<async_trait::AsyncTraitPolicy>,
     ) -> Result<String> {
-        if !include_all && !self.selection_context_contains(&item.id) {
-            return Ok(String::new());
-        }
         let rendered = match &item.inner {
             ItemEnum::Function(_) => self.render_function(item, true, async_policy)?,
             ItemEnum::AssocConst { .. } => self.render_associated_const(item, true)?,
