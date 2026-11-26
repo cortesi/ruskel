@@ -663,20 +663,13 @@ impl Renderer {
     }
 
     /// Create the strict renderer for snapshot format 1.
-    #[allow(
-        dead_code,
-        reason = "snapshot capture uses this crate-private constructor in stage 2"
-    )]
     pub(crate) fn snapshot_v1(toolchain: impl Into<String>) -> Self {
-        let mut renderer = Self::new();
-        renderer.profile = RenderProfile::SnapshotV1 {
-            toolchain: toolchain.into(),
-        };
-        renderer.render_auto_impls = false;
-        renderer.render_private_items = false;
-        renderer.render_blanket_impls = false;
-        renderer.frontmatter = None;
-        renderer
+        Self {
+            profile: RenderProfile::SnapshotV1 {
+                toolchain: toolchain.into(),
+            },
+            ..Self::new()
+        }
     }
 
     /// Apply a filter to output. The filter is a path BELOW the outermost
