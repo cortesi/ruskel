@@ -162,45 +162,6 @@ impl FrontmatterBinaryTarget {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{FrontmatterBinaryTarget, FrontmatterConfig};
-
-    #[test]
-    fn frontmatter_inserts_binary_admonition_after_header() {
-        let frontmatter = FrontmatterConfig::for_target("bincrate")
-            .with_binary_target(FrontmatterBinaryTarget::new("bincrate", true));
-        let rendered = frontmatter
-            .render(true, false, false)
-            .expect("frontmatter output");
-        let mut lines = rendered.lines();
-
-        assert_eq!(
-            lines.next().unwrap(),
-            "// Ruskel skeleton - syntactically valid Rust with implementation omitted."
-        );
-        assert_eq!(
-            lines.next().unwrap(),
-            "// Note: binary crate; rendering bin target \"bincrate\"; showing private API."
-        );
-    }
-
-    #[test]
-    fn frontmatter_inserts_private_note_when_enabled() {
-        let frontmatter = FrontmatterConfig::for_target("libcrate");
-        let rendered = frontmatter
-            .render(true, false, false)
-            .expect("frontmatter output");
-        let mut lines = rendered.lines();
-
-        assert_eq!(
-            lines.next().unwrap(),
-            "// Ruskel skeleton - syntactically valid Rust with implementation omitted."
-        );
-        assert_eq!(lines.next().unwrap(), "// Note: showing private API.");
-    }
-}
-
 /// Summary of a search invocation attached to the frontmatter.
 #[derive(Debug, Clone)]
 pub struct FrontmatterSearch {
@@ -308,5 +269,44 @@ fn write_search_section(buffer: &mut String, search: &FrontmatterSearch) {
             writeln!(buffer, "//   - {} [{}]", hit.path, labels.join(", "))
                 .expect("write frontmatter hit labels");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FrontmatterBinaryTarget, FrontmatterConfig};
+
+    #[test]
+    fn frontmatter_inserts_binary_admonition_after_header() {
+        let frontmatter = FrontmatterConfig::for_target("bincrate")
+            .with_binary_target(FrontmatterBinaryTarget::new("bincrate", true));
+        let rendered = frontmatter
+            .render(true, false, false)
+            .expect("frontmatter output");
+        let mut lines = rendered.lines();
+
+        assert_eq!(
+            lines.next().unwrap(),
+            "// Ruskel skeleton - syntactically valid Rust with implementation omitted."
+        );
+        assert_eq!(
+            lines.next().unwrap(),
+            "// Note: binary crate; rendering bin target \"bincrate\"; showing private API."
+        );
+    }
+
+    #[test]
+    fn frontmatter_inserts_private_note_when_enabled() {
+        let frontmatter = FrontmatterConfig::for_target("libcrate");
+        let rendered = frontmatter
+            .render(true, false, false)
+            .expect("frontmatter output");
+        let mut lines = rendered.lines();
+
+        assert_eq!(
+            lines.next().unwrap(),
+            "// Ruskel skeleton - syntactically valid Rust with implementation omitted."
+        );
+        assert_eq!(lines.next().unwrap(), "// Note: showing private API.");
     }
 }
