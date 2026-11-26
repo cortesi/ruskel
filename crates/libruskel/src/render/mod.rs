@@ -13,7 +13,7 @@ use rust_format::{Config, Formatter, RustFmt};
 use rustdoc_types::{
     AssocItemConstraint, AssocItemConstraintKind, Crate, FunctionPointer, FunctionSignature,
     GenericArg, GenericArgs, GenericBound, Id, Impl, Item, ItemEnum, MacroKind, Path, PolyTrait,
-    StructKind, Term, Type, VariantKind, Visibility,
+    StructKind, Term, Type, Use, VariantKind, Visibility,
 };
 
 #[cfg(test)]
@@ -1165,22 +1165,9 @@ impl RenderState<'_, '_> {
                     .collect();
                 return Ok(output);
             }
-            if self.is_snapshot()
-                && !import
-                    .id
-                    .is_some_and(|id| is_external_reference(self.crate_data, id))
-            {
-                return Err(RuskelError::Generate(format!(
-                    "snapshot format 1 cannot resolve public glob export '{}'",
-                    import.source
-                )));
-            }
             // If we can't resolve the glob import, fall back to rendering it
             // as-is
-            let source = import.id.map_or_else(
-                || import.source.clone(),
-                |id| names::active_reexport_source(id, &import.source),
-            );
+            let source = self.unresolved_reexport_source(import, "glob export")?;
             return Ok(format!(
                 "{}pub use {}::*;\n",
                 self.item_prefix(item)?,
@@ -1201,21 +1188,7 @@ impl RenderState<'_, '_> {
             return self.render_item(path_prefix, &aliased_item, Some(use_id), true);
         }
 
-        if self.is_snapshot()
-            && !import
-                .id
-                .is_some_and(|id| is_external_reference(self.crate_data, id))
-        {
-            return Err(RuskelError::Generate(format!(
-                "snapshot format 1 cannot resolve public export '{}'",
-                import.source
-            )));
-        }
-
-        let source = import.id.map_or_else(
-            || import.source.clone(),
-            |id| names::active_reexport_source(id, &import.source),
-        );
+        let source = self.unresolved_reexport_source(import, "export")?;
         let mut output = self.item_prefix(item)?;
         if import.name != source.split("::").last().unwrap_or(&source) {
             // Check if the alias itself needs escaping
@@ -1234,6 +1207,25 @@ impl RenderState<'_, '_> {
         }
 
         Ok(output)
+    }
+
+    /// Return the written source of a re-export whose target is not in this
+    /// document. Snapshot format 1 allows that only for an external item.
+    fn unresolved_reexport_source(&self, import: &Use, export: &str) -> Result<String> {
+        if self.is_snapshot()
+            && !import
+                .id
+                .is_some_and(|id| is_external_reference(self.crate_data, id))
+        {
+            return Err(RuskelError::Generate(format!(
+                "snapshot format 1 cannot resolve public {export} '{}'",
+                import.source
+            )));
+        }
+        Ok(import.id.map_or_else(
+            || import.source.clone(),
+            |id| names::active_reexport_source(id, &import.source),
+        ))
     }
 
     /// Group impl blocks by compatible signatures, preserving their first-seen
