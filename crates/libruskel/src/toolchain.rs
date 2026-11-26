@@ -26,13 +26,7 @@ pub fn nightly_sysroot() -> Result<PathBuf> {
         false,
         "Failed to get sysroot",
     )?;
-    if !output.status.success() {
-        return Err(RuskelError::Generate(
-            "ruskel requires the nightly toolchain to be installed - run 'rustup toolchain install nightly'"
-                .to_string(),
-        ));
-    }
-
+    ensure_success(&output, NIGHTLY_INSTALL_HINT)?;
     parse_sysroot_path(&output.stdout)
 }
 
