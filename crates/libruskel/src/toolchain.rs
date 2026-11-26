@@ -63,11 +63,6 @@ pub fn ensure_nightly_with_docs() -> Result<bool> {
     ))
 }
 
-/// Return the SHA-256 identity of the current nightly compiler description.
-pub(crate) fn nightly_identity() -> Result<String> {
-    toolchain_identity("nightly")
-}
-
 /// Return the SHA-256 identity of one compiler description.
 pub fn toolchain_identity(toolchain: &str) -> Result<String> {
     let output = run_command(

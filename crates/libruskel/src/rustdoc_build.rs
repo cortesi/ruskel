@@ -20,7 +20,7 @@ use crate::{
     cache::{BuildLease, CacheHandle},
     cargo_env,
     error::{Result, RuskelError, convert_cargo_error},
-    toolchain::{nightly_identity, remove_loader_paths, toolchain_identity},
+    toolchain::{remove_loader_paths, toolchain_identity},
 };
 
 /// Build rustdoc JSON for one resolved target.
@@ -51,7 +51,7 @@ pub fn build(resolved: &ResolvedTarget, options: &CrateReadOptions) -> Result<Cr
     let mut retry_budget = RetryBudget::default();
 
     while retry_budget.begin_attempt() {
-        let toolchain_before = selected_toolchain_identity(&options.toolchain)
+        let toolchain_before = toolchain_identity(&options.toolchain)
             .map_err(|error| with_recovery_context(&mut storage_retry, error))?;
         let lease = match owner.begin_build(
             &toolchain_before,
@@ -105,7 +105,7 @@ pub fn build(resolved: &ResolvedTarget, options: &CrateReadOptions) -> Result<Cr
         match attempt_result {
             Ok(crate_read) => {
                 owner.signal_maintenance(&toolchain_before, low_space);
-                let toolchain_after = selected_toolchain_identity(&options.toolchain)
+                let toolchain_after = toolchain_identity(&options.toolchain)
                     .map_err(|error| with_recovery_context(&mut storage_retry, error))?;
                 if toolchain_after != toolchain_before {
                     drop(lease);
@@ -148,15 +148,6 @@ pub fn build(resolved: &ResolvedTarget, options: &CrateReadOptions) -> Result<Cr
     Err(RuskelError::Generate(
         "Ruskel exhausted the rustdoc build retry budget".to_string(),
     ))
-}
-
-/// Preserve the ordinary nightly identity wrapper for default rendering.
-fn selected_toolchain_identity(toolchain: &str) -> Result<String> {
-    if toolchain == "nightly" {
-        nightly_identity()
-    } else {
-        toolchain_identity(toolchain)
-    }
 }
 
 /// Determine which Cargo target should be used for rustdoc JSON generation.
