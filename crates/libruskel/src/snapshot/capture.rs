@@ -66,7 +66,11 @@ pub fn capture(
     let mut snapshot = ApiSnapshot {
         profile,
         crates,
-        skipped_packages: discovery.skipped_packages.clone(),
+        skipped_packages: discovery
+            .binary_packages
+            .iter()
+            .map(|package| package.name.clone())
+            .collect(),
         index: String::new(),
     };
     snapshot.index = card::workspace_index(&discovery, &snapshot);

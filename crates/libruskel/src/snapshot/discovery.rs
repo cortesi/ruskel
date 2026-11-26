@@ -69,9 +69,7 @@ pub struct BinaryPackage {
 pub struct Discovery {
     /// Selected library-like packages.
     pub(crate) packages: Vec<DiscoveredPackage>,
-    /// Binary-only packages that cannot be captured.
-    pub(crate) skipped_packages: Vec<String>,
-    /// Binary-only package metadata for the index.
+    /// Binary-only packages, which cannot be captured, in name order.
     pub(crate) binary_packages: Vec<BinaryPackage>,
 }
 
@@ -176,10 +174,6 @@ pub fn discover(inputs: &[PathBuf], offline: bool) -> Result<Discovery> {
 
     let mut binary_packages = skipped.into_values().collect::<Vec<_>>();
     binary_packages.sort_by(|left, right| left.name.cmp(&right.name));
-    let skipped_packages = binary_packages
-        .iter()
-        .map(|package| package.name.clone())
-        .collect();
     if packages.is_empty() {
         return Err(RuskelError::SnapshotDiscovery {
             input: inputs.first().cloned().unwrap_or_default(),
@@ -188,7 +182,6 @@ pub fn discover(inputs: &[PathBuf], offline: bool) -> Result<Discovery> {
     }
     Ok(Discovery {
         packages,
-        skipped_packages,
         binary_packages,
     })
 }
@@ -536,7 +529,8 @@ mod tests {
 
         let discovery = discover(&[root.path().to_path_buf()], true)?;
         assert_eq!(discovery.packages[0].package_name, "library");
-        assert_eq!(discovery.skipped_packages, ["binary"]);
+        assert_eq!(discovery.binary_packages.len(), 1);
+        assert_eq!(discovery.binary_packages[0].name, "binary");
         assert!(discover(&[binary], true).is_err());
         Ok(())
     }
@@ -633,7 +627,6 @@ mod tests {
         };
         let discovery = Discovery {
             packages: vec![package("alpha"), package("beta")],
-            skipped_packages: Vec::new(),
             binary_packages: Vec::new(),
         };
         assert!(

@@ -205,7 +205,6 @@ mod tests {
         };
         let discovery = Discovery {
             packages: vec![package],
-            skipped_packages: vec!["bin-only".into()],
             binary_packages: vec![super::super::discovery::BinaryPackage {
                 name: "bin-only".into(),
                 workspace_dependencies: vec![WorkspaceDependency {
