@@ -149,16 +149,7 @@ struct Cli {
 impl Cli {
     /// Resolve the active search domains specified by the CLI flags.
     fn search_domains(&self) -> SearchDomain {
-        if self.search_spec.is_empty() {
-            SearchDomain::default()
-        } else {
-            self.search_spec
-                .iter()
-                .fold(SearchDomain::empty(), |mut acc, spec| {
-                    acc |= *spec;
-                    acc
-                })
-        }
+        self.search_spec.iter().copied().collect()
     }
 
     /// Build search options for a concrete query using the CLI's current flags.
