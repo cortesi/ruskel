@@ -481,9 +481,9 @@ impl NamePlan {
             let local_item = is_local(crate_data, id, root_crate_id);
             let definition = definition_path(crate_data, id);
             let mut candidate = if local_item {
-                if local.is_public(id) {
+                if let Some(path) = local.canonical_path(id) {
                     NameCandidate {
-                        full_path: local.canonical_path(id).unwrap_or("crate").to_string(),
+                        full_path: path.to_string(),
                         local: true,
                         prelude: false,
                         fallback: false,
