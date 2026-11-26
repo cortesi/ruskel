@@ -371,10 +371,6 @@ fn run_cmdline(cli: &Cli) -> Result<(), Box<dyn Error>> {
 
 /// Execute the list flow and print a structured item summary.
 fn run_list(cli: &Cli, rs: &Ruskel) -> Result<(), Box<dyn Error>> {
-    if cli.raw {
-        return Err("--raw cannot be combined with --list".into());
-    }
-
     let (search_options, query_label) = match search_query_state(cli.search.as_deref()) {
         SearchQuery::Missing => (None, None),
         SearchQuery::Empty => {
@@ -407,16 +403,11 @@ fn run_list(cli: &Cli, rs: &Ruskel) -> Result<(), Box<dyn Error>> {
 
     let mut buffer = String::new();
     for entry in listings {
-        let label = entry.kind.label();
-        if label_width > 0 {
-            buffer.push_str(&format!(
-                "{label:<width$} {}\n",
-                entry.path,
-                width = label_width
-            ));
-        } else {
-            buffer.push_str(&format!("{label} {}\n", entry.path));
-        }
+        buffer.push_str(&format!(
+            "{:<label_width$} {}\n",
+            entry.kind.label(),
+            entry.path
+        ));
     }
 
     emit_output(cli, buffer)
