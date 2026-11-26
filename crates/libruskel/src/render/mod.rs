@@ -1209,8 +1209,8 @@ impl RenderState<'_, '_> {
         Ok(output)
     }
 
-    /// Return the written source of a re-export whose target is not in this
-    /// document. Snapshot format 1 allows that only for an external item.
+    /// Return the source path to render for a re-export whose target is not in
+    /// this document. Snapshot format 1 allows that only for an external item.
     fn unresolved_reexport_source(&self, import: &Use, export: &str) -> Result<String> {
         if self.is_snapshot()
             && !import

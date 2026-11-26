@@ -3,7 +3,7 @@
 use std::{env, path::Path, process::Command};
 
 /// Launch the test toolchain's Cargo without this package's identity.
-pub fn cargo_command() -> Command {
+fn cargo_command() -> Command {
     let mut command = Command::new(env!("CARGO"));
     let package_variables = env::vars_os().map(|(name, _)| name).filter(|name| {
         name.to_str().is_some_and(|name| {

@@ -123,7 +123,8 @@ pub fn build(resolved: &ResolvedTarget, options: &CrateReadOptions) -> Result<Cr
     ))
 }
 
-/// Describe how a damaged cache entry left the build tree before a retry.
+/// Describe the outcome of moving a damaged cache entry out of the build tree
+/// before a retry.
 fn describe_entry_move(moved: Result<Option<PathBuf>>) -> String {
     match moved {
         Ok(Some(path)) => format!("moved the damaged cache entry to '{}'", path.display()),

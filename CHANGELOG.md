@@ -34,6 +34,9 @@
 - [fix] Expand enum and union contents in searches. Treat an empty MCP search
   as an empty query instead of rendering the whole crate.
 - [fix] Preserve output bytes when the configured pager is unavailable.
+- [fix] Resolve a `name@version` target to exactly that version. Before, Cargo
+  read the version as a caret requirement, so `serde@1.0.100` could render a
+  newer `1.x` release.
 
 # v0.0.11
 

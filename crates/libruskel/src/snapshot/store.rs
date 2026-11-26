@@ -195,7 +195,7 @@ impl SnapshotStore {
             &current,
             &desired,
             snapshot.skipped_packages(),
-            self.interrupted.as_slice(),
+            self.interrupted.as_deref(),
         );
         if self.mode == SnapshotMode::Check || report.is_current() {
             return Ok(report);
@@ -385,7 +385,7 @@ fn report(
     current: &TreeState,
     desired: &BTreeMap<String, Vec<u8>>,
     skipped: &[String],
-    interrupted: &[PathBuf],
+    interrupted: Option<&Path>,
 ) -> SnapshotReport {
     let mut changes = desired
         .iter()
@@ -434,8 +434,8 @@ fn report(
     );
     trailing.sort_by(|left, right| left.path.cmp(&right.path));
     changes.extend(trailing);
-    changes.extend(interrupted.iter().cloned().map(|path| SnapshotChange {
-        path,
+    changes.extend(interrupted.map(|path| SnapshotChange {
+        path: path.to_path_buf(),
         kind: SnapshotChangeKind::Interrupted,
     }));
     SnapshotReport {
