@@ -12,7 +12,7 @@ mod tests {
     };
     use tempfile::{TempDir, tempdir};
 
-    use crate::support::cargo_command;
+    use crate::support::generate_lockfile;
 
     const TOOLCHAIN: &str = "nightly-2026-07-01";
 
@@ -55,15 +55,7 @@ pub fn helper(_: TokenStream) -> TokenStream {
                 "[package]\nname = \"helper-api\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nhelper = { path = \"../helper\" }\n",
             )?;
             fs::write(api.join("src/lib.rs"), api_source("#[stable_api]"))?;
-            let status = cargo_command()
-                .args(["generate-lockfile", "--offline", "--manifest-path"])
-                .arg(root.path().join("Cargo.toml"))
-                .status()?;
-            if !status.success() {
-                return Err(libruskel::RuskelError::Generate(
-                    "helper-attribute fixture lockfile generation failed".to_string(),
-                ));
-            }
+            generate_lockfile(&root.path().join("Cargo.toml"));
             Ok(Self {
                 root,
                 api_manifest: api.join("Cargo.toml"),

@@ -1,6 +1,6 @@
 //! Cargo fixture setup for integration tests.
 
-use std::{env, process::Command};
+use std::{env, path::Path, process::Command};
 
 /// Launch the test toolchain's Cargo without this package's identity.
 pub fn cargo_command() -> Command {
@@ -18,4 +18,14 @@ pub fn cargo_command() -> Command {
         command.env_remove(variable);
     }
     command
+}
+
+/// Create a fixture lockfile without network access.
+pub fn generate_lockfile(manifest: &Path) {
+    let status = cargo_command()
+        .args(["generate-lockfile", "--offline", "--manifest-path"])
+        .arg(manifest)
+        .status()
+        .expect("run cargo generate-lockfile");
+    assert!(status.success(), "generate fixture lockfile");
 }

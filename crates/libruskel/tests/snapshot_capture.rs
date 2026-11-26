@@ -15,7 +15,7 @@ mod tests {
     };
     use tempfile::{TempDir, tempdir};
 
-    use crate::support::cargo_command;
+    use crate::support::generate_lockfile;
 
     const TOOLCHAIN: &str = "nightly-2026-07-01";
 
@@ -92,15 +92,6 @@ mod tests {
             ),
         )
         .expect("write package manifest");
-    }
-
-    fn generate_lockfile(manifest: &Path) {
-        let status = cargo_command()
-            .args(["generate-lockfile", "--offline", "--manifest-path"])
-            .arg(manifest)
-            .status()
-            .expect("run cargo generate-lockfile");
-        assert!(status.success(), "generate fixture lockfile");
     }
 
     fn profile(features: SnapshotFeatures) -> SnapshotProfile {
