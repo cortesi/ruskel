@@ -161,7 +161,10 @@ fn load_crate_json(crate_name: &str) -> Result<Crate, Box<dyn Error>> {
         .into());
     }
 
-    Ok(serde_json::from_str(&fs::read_to_string(json_path)?)?)
+    let json = fs::read_to_string(&json_path)
+        .map_err(|error| format!("Failed to read '{}': {error}", json_path.display()))?;
+    serde_json::from_str(&json)
+        .map_err(|error| format!("Failed to parse '{}': {error}", json_path.display()).into())
 }
 
 /// Discover top-level `std` modules and the crate that defines each re-export.
@@ -258,11 +261,13 @@ fn generate_std_mapping(mode: OutputMode) -> Result<(), Box<dyn Error>> {
     match mode {
         OutputMode::Print => print!("{generated}"),
         OutputMode::Write => {
-            write_atomic(&target, generated.as_bytes())?;
+            write_atomic(&target, generated.as_bytes())
+                .map_err(|error| format!("Failed to write '{}': {error}", target.display()))?;
             eprintln!("Updated {}", target.display());
         }
         OutputMode::Check => {
-            let checked_in = fs::read(&target)?;
+            let checked_in = fs::read(&target)
+                .map_err(|error| format!("Failed to read '{}': {error}", target.display()))?;
             if checked_in != generated.as_bytes() {
                 return Err(format!(
                     "{} is stale; run `cargo xtask gen-std-mapping --write`",
