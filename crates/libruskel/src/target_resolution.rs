@@ -1,7 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
-    io::Write,
     path::{Component, Path, PathBuf, absolute},
 };
 
@@ -206,9 +205,6 @@ struct DummyPackage {
 struct DummyDependency {
     /// Requested dependency version.
     version: String,
-    /// Requested Cargo features.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    features: Vec<String>,
 }
 
 /// Complete temporary resolver manifest.
@@ -222,19 +218,10 @@ struct DummyManifest {
 
 /// Construct a minimal manifest for a temporary crate that depends on
 /// `dependency`.
-fn generate_dummy_manifest(
-    dependency: &str,
-    version: Option<String>,
-    features: Option<&[&str]>,
-) -> Result<String> {
+fn generate_dummy_manifest(dependency: &str, version: Option<String>) -> Result<String> {
     let cargo_dependency = dependency.replace('_', "-");
     let dependency = DummyDependency {
         version: version.unwrap_or_else(|| "*".to_string()),
-        features: features
-            .unwrap_or_default()
-            .iter()
-            .map(|feature| (*feature).to_string())
-            .collect(),
     };
     let manifest = DummyManifest {
         package: DummyPackage {
@@ -250,24 +237,16 @@ fn generate_dummy_manifest(
 }
 
 /// Materialize a temporary crate on disk to fetch metadata for a dependency.
-fn create_dummy_crate(
-    dependency: &str,
-    version: Option<String>,
-    features: Option<&[&str]>,
-) -> Result<TempDir> {
+fn create_dummy_crate(dependency: &str, version: Option<String>) -> Result<TempDir> {
     let temp_dir = TempDir::new()?;
     let path = temp_dir.path();
 
-    let manifest_path = path.join("Cargo.toml");
     let src_dir = path.join("src");
     fs::create_dir_all(&src_dir)?;
+    fs::write(src_dir.join("lib.rs"), "// Dummy crate\n")?;
 
-    let lib_rs = src_dir.join("lib.rs");
-    let mut file = fs::File::create(lib_rs)?;
-    writeln!(file, "// Dummy crate")?;
-
-    let manifest = generate_dummy_manifest(dependency, version, features)?;
-    fs::write(manifest_path, manifest)?;
+    let manifest = generate_dummy_manifest(dependency, version)?;
+    fs::write(path.join("Cargo.toml"), manifest)?;
 
     Ok(temp_dir)
 }
@@ -542,7 +521,7 @@ impl ResolvedTarget {
         offline: bool,
     ) -> Result<Self> {
         let version_str = version.map(|v| v.to_string());
-        let dummy = create_dummy_crate(name, version_str, None)?;
+        let dummy = create_dummy_crate(name, version_str)?;
         let context = ManifestContext::from_directory(dummy.path())?;
 
         match context.find_dependency(name, offline) {
@@ -820,11 +799,7 @@ mod tests {
 
     #[test]
     fn test_generate_dummy_manifest() -> Result<()> {
-        let manifest = generate_dummy_manifest(
-            "tokio",
-            Some("1.0".to_string()),
-            Some(&["rt", "macros", "test-util"]),
-        )?;
+        let manifest = generate_dummy_manifest("tokio", Some("1.0".to_string()))?;
         let document: toml::Value = toml::from_str(&manifest).expect("valid manifest TOML");
 
         assert_eq!(document["package"]["name"].as_str(), Some("dummy-crate"));
@@ -835,23 +810,14 @@ mod tests {
         assert_eq!(dependencies.len(), 1);
         let dependency = &dependencies["tokio"];
         assert_eq!(dependency["version"].as_str(), Some("1.0"));
-        assert_eq!(
-            dependency["features"]
-                .as_array()
-                .expect("features array")
-                .iter()
-                .map(|feature| feature.as_str().expect("string feature"))
-                .collect::<Vec<_>>(),
-            ["rt", "macros", "test-util"]
-        );
+        assert!(dependency.get("features").is_none());
         assert!(document.get("workspace").is_none());
         Ok(())
     }
 
     #[test]
     fn test_generate_dummy_manifest_with_underscores() -> Result<()> {
-        let manifest =
-            generate_dummy_manifest("my_complex_crate_name", Some("0.1.0".to_string()), None)?;
+        let manifest = generate_dummy_manifest("my_complex_crate_name", Some("0.1.0".to_string()))?;
         let document: toml::Value = toml::from_str(&manifest).expect("valid manifest TOML");
         let dependencies = document["dependencies"]
             .as_table()
@@ -864,17 +830,12 @@ mod tests {
             dependencies["my-complex-crate-name"]["version"].as_str(),
             Some("0.1.0")
         );
-        assert!(
-            dependencies["my-complex-crate-name"]
-                .get("features")
-                .is_none()
-        );
         Ok(())
     }
 
     #[test]
     fn test_create_dummy_crate() -> Result<()> {
-        let temp_dir = create_dummy_crate("serde", None, None)?;
+        let temp_dir = create_dummy_crate("serde", None)?;
         let path = temp_dir.path();
 
         assert!(path.join("Cargo.toml").exists());
@@ -884,28 +845,6 @@ mod tests {
         assert_eq!(
             document["dependencies"]["serde"]["version"].as_str(),
             Some("*")
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_create_dummy_crate_with_features() -> Result<()> {
-        let temp_dir = create_dummy_crate("serde", Some("1.0".to_string()), Some(&["derive"]))?;
-        let path = temp_dir.path();
-
-        assert!(path.join("Cargo.toml").exists());
-
-        let manifest_content = fs::read_to_string(path.join("Cargo.toml"))?;
-
-        let document: toml::Value = toml::from_str(&manifest_content).expect("valid manifest TOML");
-        assert_eq!(
-            document["dependencies"]["serde"]["version"].as_str(),
-            Some("1.0")
-        );
-        assert_eq!(
-            document["dependencies"]["serde"]["features"][0].as_str(),
-            Some("derive")
         );
 
         Ok(())
