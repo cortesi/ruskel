@@ -238,7 +238,11 @@ fn physical_identity(input: &Path) -> Result<(PathBuf, String)> {
             )
         })?
     } else {
-        let parent = input.parent().unwrap_or_else(|| Path::new("."));
+        // `Path::parent` gives "" for a bare relative name such as `api`.
+        let parent = match input.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => Path::new("."),
+        };
         let parent = parent.canonicalize().map_err(|error| {
             store_error(
                 input,
@@ -610,7 +614,7 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::{fs::MetadataExt, fs::symlink};
     use std::{
-        fs,
+        env, fs,
         io::Error,
         process,
         sync::atomic::{AtomicUsize, Ordering},
@@ -621,6 +625,15 @@ mod tests {
 
     fn profile() -> SnapshotProfile {
         SnapshotProfile::fixture()
+    }
+
+    #[test]
+    fn missing_relative_destination_resolves_against_the_current_directory() -> Result<()> {
+        let name = format!("ruskel-snapshot-missing-{}", process::id());
+        let (path, backup_prefix) = physical_identity(Path::new(&name))?;
+        assert_eq!(path, env::current_dir()?.canonicalize()?.join(&name));
+        assert_eq!(backup_prefix, format!(".{name}.ruskel-snapshot-backup-"));
+        Ok(())
     }
 
     fn crate_snapshot(package: &str, crate_name: &str, body: &str) -> CrateSnapshot {
