@@ -198,7 +198,7 @@ struct DummyPackage {
 /// One dependency in the temporary resolver manifest.
 #[derive(Serialize)]
 struct DummyDependency {
-    /// Requested dependency version.
+    /// Cargo version requirement for the dependency.
     version: String,
 }
 
@@ -212,11 +212,12 @@ struct DummyManifest {
 }
 
 /// Construct a minimal manifest for a temporary crate that depends on
-/// `dependency`.
-fn generate_dummy_manifest(dependency: &str, version: Option<String>) -> Result<String> {
+/// `dependency`, at exactly `version` when one is given.
+fn generate_dummy_manifest(dependency: &str, version: Option<&Version>) -> Result<String> {
     let cargo_dependency = dependency.replace('_', "-");
     let dependency = DummyDependency {
-        version: version.unwrap_or_else(|| "*".to_string()),
+        // A bare version is a caret requirement in Cargo, so pin it.
+        version: version.map_or_else(|| "*".to_string(), |version| format!("={version}")),
     };
     let manifest = DummyManifest {
         package: DummyPackage {
@@ -232,7 +233,7 @@ fn generate_dummy_manifest(dependency: &str, version: Option<String>) -> Result<
 }
 
 /// Materialize a temporary crate on disk to fetch metadata for a dependency.
-fn create_dummy_crate(dependency: &str, version: Option<String>) -> Result<TempDir> {
+fn create_dummy_crate(dependency: &str, version: Option<&Version>) -> Result<TempDir> {
     let temp_dir = TempDir::new()?;
     let path = temp_dir.path();
 
@@ -335,7 +336,7 @@ impl ResolvedTarget {
             Entrypoint::Name {
                 name,
                 version: Some(version),
-            } => Self::from_dummy_crate(&name, Some(version), &target.path, offline),
+            } => Self::from_dummy_crate(&name, Some(&version), &target.path, offline),
             Entrypoint::Name {
                 name,
                 version: None,
@@ -511,12 +512,11 @@ impl ResolvedTarget {
     /// dependencies.
     fn from_dummy_crate(
         name: &str,
-        version: Option<Version>,
+        version: Option<&Version>,
         path: &[String],
         offline: bool,
     ) -> Result<Self> {
-        let version_str = version.map(|v| v.to_string());
-        let dummy = create_dummy_crate(name, version_str)?;
+        let dummy = create_dummy_crate(name, version)?;
         let context = ManifestContext::from_directory(dummy.path())?;
 
         match context.find_dependency(name, offline) {
@@ -794,7 +794,7 @@ mod tests {
 
     #[test]
     fn test_generate_dummy_manifest() -> Result<()> {
-        let manifest = generate_dummy_manifest("tokio", Some("1.0".to_string()))?;
+        let manifest = generate_dummy_manifest("tokio", Some(&Version::new(1, 0, 104)))?;
         let document: toml::Value = toml::from_str(&manifest).expect("valid manifest TOML");
 
         assert_eq!(document["package"]["name"].as_str(), Some("dummy-crate"));
@@ -804,7 +804,7 @@ mod tests {
             .expect("dependencies table");
         assert_eq!(dependencies.len(), 1);
         let dependency = &dependencies["tokio"];
-        assert_eq!(dependency["version"].as_str(), Some("1.0"));
+        assert_eq!(dependency["version"].as_str(), Some("=1.0.104"));
         assert!(dependency.get("features").is_none());
         assert!(document.get("workspace").is_none());
         Ok(())
@@ -812,7 +812,7 @@ mod tests {
 
     #[test]
     fn test_generate_dummy_manifest_with_underscores() -> Result<()> {
-        let manifest = generate_dummy_manifest("my_complex_crate_name", Some("0.1.0".to_string()))?;
+        let manifest = generate_dummy_manifest("my_complex_crate_name", None)?;
         let document: toml::Value = toml::from_str(&manifest).expect("valid manifest TOML");
         let dependencies = document["dependencies"]
             .as_table()
@@ -823,7 +823,7 @@ mod tests {
         assert!(!dependencies.contains_key("my_complex_crate_name"));
         assert_eq!(
             dependencies["my-complex-crate-name"]["version"].as_str(),
-            Some("0.1.0")
+            Some("*")
         );
         Ok(())
     }
