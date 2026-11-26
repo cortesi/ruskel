@@ -12,7 +12,7 @@ Ruskel generates skeletonized versions of Rust crates.
 - Publish: crates.io
 - Workspace dependencies: none
 - Workspace dependents: ruskel, ruskel-mcp, ruskel-snapshot
-- Items: 180
+- Items: 179
 - Exposes: InternalBitFlags, bitflags, rust-format, rustdoc-types, serde_json, syntect
 
 ## ruskel-mcp

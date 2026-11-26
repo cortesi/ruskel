@@ -80,21 +80,6 @@ pub fn toolchain_identity(toolchain: &str) -> Result<String> {
     Ok(identity_from_stdout(&output.stdout))
 }
 
-/// Return the active portable dated-nightly toolchain name.
-pub fn active_dated_nightly() -> Result<String> {
-    let output = run_command(
-        "rustup",
-        &["show", "active-toolchain"],
-        true,
-        "Failed to inspect the active Rust toolchain",
-    )?;
-    ensure_success(
-        &output,
-        "Failed to inspect the active Rust toolchain. Run: rustup show active-toolchain",
-    )?;
-    parse_active_dated_nightly(&output.stdout)
-}
-
 /// Return the host target reported by the selected compiler.
 pub fn host_target(toolchain: &str) -> Result<String> {
     let output = run_command(
@@ -143,21 +128,6 @@ pub(crate) fn remove_loader_paths(command: &mut Command) {
 /// Hash exact command output bytes into a stable full identity.
 fn identity_from_stdout(stdout: &[u8]) -> String {
     hex::encode(Sha256::digest(stdout))
-}
-
-/// Parse and normalize the active dated-nightly name from rustup output.
-fn parse_active_dated_nightly(stdout: &[u8]) -> Result<String> {
-    let value = String::from_utf8(stdout.to_vec()).map_err(|error| {
-        RuskelError::Generate(format!("Invalid UTF-8 in active toolchain output: {error}"))
-    })?;
-    let name = value.split_whitespace().next().ok_or_else(|| {
-        RuskelError::Generate("rustup did not report an active toolchain".to_string())
-    })?;
-    normalize_dated_nightly(name).ok_or_else(|| {
-        RuskelError::Generate(format!(
-            "active toolchain '{name}' is not a dated nightly. Use --toolchain nightly-YYYY-MM-DD"
-        ))
-    })
 }
 
 /// Accept a dated nightly with an optional rustup host suffix.
@@ -277,9 +247,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        has_installed_component, identity_from_stdout, normalize_dated_nightly,
-        parse_active_dated_nightly, parse_binary_path, parse_host_target, parse_sysroot_path,
-        toolchain_binary, toolchain_identity,
+        has_installed_component, identity_from_stdout, normalize_dated_nightly, parse_binary_path,
+        parse_host_target, parse_sysroot_path, toolchain_binary, toolchain_identity,
     };
     use crate::error::Result;
 
@@ -323,14 +292,15 @@ mod tests {
 
     #[test]
     fn dated_nightly_parser_accepts_portable_and_host_qualified_names() -> Result<()> {
-        assert_eq!(
-            parse_active_dated_nightly(b"nightly-2026-08-31-aarch64-apple-darwin (default)\n")?,
-            "nightly-2026-08-31"
-        );
-        assert_eq!(
-            parse_active_dated_nightly(b"nightly-2026-08-31 (overridden by '/tmp')\n")?,
-            "nightly-2026-08-31"
-        );
+        for name in [
+            "nightly-2026-08-31-aarch64-apple-darwin",
+            "nightly-2026-08-31",
+        ] {
+            assert_eq!(
+                normalize_dated_nightly(name).as_deref(),
+                Some("nightly-2026-08-31")
+            );
+        }
         Ok(())
     }
 
@@ -346,7 +316,7 @@ mod tests {
             "nightly-2026-08-31-custom",
         ] {
             assert!(
-                parse_active_dated_nightly(format!("{name}\n").as_bytes()).is_err(),
+                normalize_dated_nightly(name).is_none(),
                 "{name} must be rejected"
             );
         }

@@ -1038,9 +1038,6 @@ pub mod toolchain {
     //! Shared nightly/rustup helpers.
     //! Shared nightly and `rustup` helpers.
 
-    /// Return the active portable dated-nightly toolchain name.
-    pub fn active_dated_nightly() -> crate::Result<String>;
-
     /// Ensure the nightly toolchain exists and report whether the `rust-docs-json`
     /// component is installed.
     pub fn ensure_nightly_with_docs() -> crate::Result<bool>;
