@@ -4,7 +4,7 @@ mod support;
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::Path, process::Command as ProcessCommand};
+    use std::{ffi::OsString, fs, path::Path, process::Command as ProcessCommand};
 
     use assert_cmd::Command;
     use predicates::str::contains;
@@ -139,7 +139,7 @@ mod tests {
     /// directory, never the user's default cache.
     fn cargo_binary(name: &str) -> Command {
         let mut command = match name {
-            "ruskel-snapshot" => Command::new(env!("CARGO_BIN_EXE_ruskel-snapshot")),
+            "ruskel-snapshot" => ProcessCommand::new(env!("CARGO_BIN_EXE_ruskel-snapshot")),
             "ruskel" => {
                 // Cargo exposes binary paths only for this integration test's
                 // package.
@@ -147,22 +147,16 @@ mod tests {
                 command.args(["run", "--quiet", "--manifest-path"]);
                 command.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../ruskel/Cargo.toml"));
                 command.arg("--");
-                Command::from_std(command)
+                command
             }
             _ => panic!("unsupported test binary: {name}"),
         };
-        for variable in [
-            "DYLD_LIBRARY_PATH",
-            "DYLD_FALLBACK_LIBRARY_PATH",
-            "LD_LIBRARY_PATH",
-        ] {
-            command.env_remove(variable);
-        }
+        remove_loader_paths(&mut command);
         command.env(
             "RUSKEL_CACHE_DIR",
             Path::new(env!("CARGO_TARGET_TMPDIR")).join("ruskel-cache"),
         );
-        command
+        Command::from_std(command)
     }
 
     /// Prevent a selected toolchain from loading another toolchain's LLVM.
@@ -174,6 +168,23 @@ mod tests {
         ] {
             command.env_remove(variable);
         }
+    }
+
+    /// Return each file name and its bytes in one snapshot tree, in name
+    /// order.
+    fn tree_bytes(path: &Path) -> Vec<(OsString, Vec<u8>)> {
+        let mut entries = fs::read_dir(path)
+            .expect("snapshot tree")
+            .map(|entry| {
+                let path = entry.expect("tree entry").path();
+                (
+                    path.file_name().expect("file name").to_owned(),
+                    fs::read(path).expect("bytes"),
+                )
+            })
+            .collect::<Vec<_>>();
+        entries.sort();
+        entries
     }
 
     /// Return stdout from one successful command.
@@ -235,16 +246,7 @@ mod tests {
             )
         );
 
-        let before = fs::read_dir(&output)
-            .expect("snapshot tree")
-            .map(|entry| {
-                let path = entry.expect("tree entry").path();
-                (
-                    path.file_name().expect("file name").to_owned(),
-                    fs::read(path).expect("bytes"),
-                )
-            })
-            .collect::<Vec<_>>();
+        let before = tree_bytes(&output);
         let mut check = cargo_binary("ruskel-snapshot");
         check
             .args([
@@ -259,17 +261,11 @@ mod tests {
             .assert()
             .success()
             .stdout(contains("unchanged   alpha-api.rs"));
-        let after = fs::read_dir(&output)
-            .expect("snapshot tree")
-            .map(|entry| {
-                let path = entry.expect("tree entry").path();
-                (
-                    path.file_name().expect("file name").to_owned(),
-                    fs::read(path).expect("bytes"),
-                )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(before, after, "check preserves recursive bytes");
+        assert_eq!(
+            before,
+            tree_bytes(&output),
+            "check preserves recursive bytes"
+        );
 
         let mut defaults = cargo_binary("ruskel-snapshot");
         defaults
@@ -284,11 +280,10 @@ mod tests {
                 "skipped     workspace-tool (no library target)\n",
             )
         );
-        let mut entries = fs::read_dir(&output)
-            .expect("snapshot tree")
-            .map(|entry| entry.expect("tree entry").file_name())
+        let entries = tree_bytes(&output)
+            .into_iter()
+            .map(|(name, _)| name)
             .collect::<Vec<_>>();
-        entries.sort();
         assert_eq!(entries, ["alpha-api.rs", "beta-api.rs", "index.md"]);
     }
 
