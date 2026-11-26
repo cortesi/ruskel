@@ -125,10 +125,10 @@ fn identity_from_stdout(stdout: &[u8]) -> String {
 
 /// Accept a dated nightly with an optional rustup host suffix.
 pub(crate) fn normalize_dated_nightly(name: &str) -> Option<String> {
+    // `get` yields exactly ten bytes or nothing.
     let date = name.strip_prefix(DATED_NIGHTLY_PREFIX)?.get(..10)?;
     let bytes = date.as_bytes();
-    if bytes.len() != 10
-        || bytes[4] != b'-'
+    if bytes[4] != b'-'
         || bytes[7] != b'-'
         || !bytes
             .iter()
