@@ -140,8 +140,6 @@ pub struct CacheStatus {
     pub(super) skipped: Vec<CacheIssue>,
     /// Size limit that maintenance applies to recognized usage.
     pub(super) limit_bytes: u64,
-    /// Bytes above the size limit.
-    pub(super) excess_bytes: u64,
 }
 
 impl CacheStatus {
@@ -180,7 +178,7 @@ impl CacheStatus {
 
     /// Return usage above the size limit.
     pub fn excess_bytes(&self) -> u64 {
-        self.excess_bytes
+        self.total_bytes.saturating_sub(self.limit_bytes)
     }
 }
 

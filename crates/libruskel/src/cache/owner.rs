@@ -311,17 +311,13 @@ impl CacheOwner {
             }
         }
 
-        let trash_bytes = inventory.trash_usage();
-        let total_bytes = inventory.recognized_usage();
-
         Ok(CacheStatus {
             root: self.layout.canonical_root()?,
-            total_bytes,
+            total_bytes: inventory.recognized_usage(),
             toolchains,
-            trash_bytes,
+            trash_bytes: inventory.trash_usage(),
             skipped,
             limit_bytes: budget.limit_bytes,
-            excess_bytes: total_bytes.saturating_sub(budget.limit_bytes),
         })
     }
 
