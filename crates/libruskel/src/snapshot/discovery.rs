@@ -388,7 +388,8 @@ fn sort_by_dependencies(packages: &mut Vec<DiscoveredPackage>) {
 
 /// Validate all artifact paths before the first rustdoc build.
 fn validate_artifact_names(packages: &[DiscoveredPackage]) -> Result<()> {
-    let mut exact = BTreeMap::<&str, &str>::new();
+    // Case-insensitive filesystems treat names that differ only in ASCII case
+    // as one file, so folded keys also catch exact duplicates.
     let mut folded = BTreeMap::<String, &str>::new();
     for package in packages {
         let filename = package.filename.as_str();
@@ -410,11 +411,8 @@ fn validate_artifact_names(packages: &[DiscoveredPackage]) -> Result<()> {
                 ),
             });
         }
-        if let Some(existing) = exact.insert(filename, &package.package_name) {
-            return Err(collision_error(existing, &package.package_name, filename));
-        }
-        let key = filename.to_ascii_lowercase();
-        if let Some(existing) = folded.insert(key, &package.package_name) {
+        if let Some(existing) = folded.insert(filename.to_ascii_lowercase(), &package.package_name)
+        {
             return Err(collision_error(existing, &package.package_name, filename));
         }
     }
