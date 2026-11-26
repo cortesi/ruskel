@@ -109,8 +109,8 @@ pub struct SnapshotStore {
     mode: SnapshotMode,
     /// Output or interrupted backup used for comparisons.
     logical_path: PathBuf,
-    /// Ordered interrupted backup report paths.
-    interrupted: Vec<PathBuf>,
+    /// Name of the interrupted backup that a check reports, if any.
+    interrupted: Option<PathBuf>,
 }
 
 /// Validated filesystem state for one generated tree.
@@ -136,14 +136,14 @@ impl SnapshotStore {
             ));
         }
 
-        let mut interrupted = Vec::new();
-        let backup_state = backups
-            .first()
-            .map(|backup| validate_tree(backup, false).map(|state| (backup, state)))
-            .transpose()?;
+        let backup = backups.into_iter().next();
+        if let Some(backup) = &backup {
+            validate_tree(backup, false)?;
+        }
 
+        let mut interrupted = None;
         if mode == SnapshotMode::Update {
-            if let Some((backup, _)) = backup_state {
+            if let Some(backup) = &backup {
                 if path.exists() {
                     validate_tree(&path, false)?;
                     remove_validated_tree(backup, &path)?;
@@ -156,20 +156,18 @@ impl SnapshotStore {
                     })?;
                 }
             }
-        } else if let Some((backup, _)) = &backup_state {
-            interrupted.push(
+        } else if let Some(backup) = &backup {
+            interrupted = Some(
                 backup
                     .file_name()
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| backup.to_path_buf()),
+                    .unwrap_or_else(|| backup.clone()),
             );
         }
 
         validate_tree(&path, mode == SnapshotMode::Check)?;
         let logical_path = if mode == SnapshotMode::Check && !path.exists() {
-            backup_state
-                .map(|(backup, _)| backup.to_path_buf())
-                .unwrap_or_else(|| path.clone())
+            backup.unwrap_or_else(|| path.clone())
         } else {
             path.clone()
         };
@@ -197,7 +195,7 @@ impl SnapshotStore {
             &current,
             &desired,
             snapshot.skipped_packages(),
-            &self.interrupted,
+            self.interrupted.as_slice(),
         );
         if self.mode == SnapshotMode::Check || report.is_current() {
             return Ok(report);
