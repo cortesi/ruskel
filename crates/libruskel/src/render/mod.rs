@@ -3101,19 +3101,7 @@ path = "src/lib.rs"
                     declarations: RefCell::new(HashSet::new()),
                     snapshot_impls: BTreeMap::new(),
                 };
-                let mut composed = String::new();
-                if let Some(frontmatter) = &renderer.frontmatter
-                    && let Some(prefix) = frontmatter.render(
-                        renderer.render_private_items,
-                        renderer.render_auto_impls,
-                        renderer.render_blanket_impls,
-                    )
-                {
-                    composed.push_str(&prefix);
-                }
-                let root = super::must_get(crate_data, &crate_data.root)?;
-                composed.push_str(&state.render_item("", root, None, false)?);
-                Ok(composed)
+                state.render_source()
             }
             Err(err) => Err(err),
         }
