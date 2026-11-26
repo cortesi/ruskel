@@ -540,7 +540,7 @@ impl<'a> IndexBuilder<'a> {
             ItemEnum::Enum(enum_) => self.visit_enum(item, enum_),
             ItemEnum::Union(union_) => self.visit_union(item, union_),
             ItemEnum::Trait(trait_) => self.visit_trait(item, trait_),
-            ItemEnum::Function(_) => self.visit_function(item),
+            ItemEnum::Function(_) => self.record_simple(item, SearchItemKind::Function),
             ItemEnum::TypeAlias(_) => self.record_simple(item, SearchItemKind::TypeAlias),
             ItemEnum::Constant { .. } => self.record_simple(item, SearchItemKind::Constant),
             ItemEnum::Static(_) => self.record_simple(item, SearchItemKind::Static),
@@ -560,7 +560,7 @@ impl<'a> IndexBuilder<'a> {
 
     fn visit_module(&mut self, item: &Item, module: &Module) {
         let segment = self.make_segment(item, SearchItemKind::Module, None);
-        let _ = self.record_item(item, SearchItemKind::Module, &segment, module.is_crate, &[]);
+        self.record_item(item, SearchItemKind::Module, &segment, module.is_crate, &[]);
         self.stack.push(PathStackEntry {
             id: Some(item.id),
             segment,
@@ -576,78 +576,58 @@ impl<'a> IndexBuilder<'a> {
     }
 
     fn visit_struct(&mut self, item: &Item, struct_: &Struct) {
-        self.visit_container(
-            item,
-            SearchItemKind::Struct,
-            false,
-            &[],
-            |this, include_children| {
-                if include_children {
-                    match &struct_.kind {
-                        StructKind::Unit => {}
-                        StructKind::Tuple(fields) => {
-                            for field_id in fields.iter().flatten() {
-                                this.visit_item(field_id);
-                            }
+        self.visit_container(item, SearchItemKind::Struct, |this, include_children| {
+            if include_children {
+                match &struct_.kind {
+                    StructKind::Unit => {}
+                    StructKind::Tuple(fields) => {
+                        for field_id in fields.iter().flatten() {
+                            this.visit_item(field_id);
                         }
-                        StructKind::Plain { fields, .. } => {
-                            for field in fields {
-                                this.visit_item(field);
-                            }
+                    }
+                    StructKind::Plain { fields, .. } => {
+                        for field in fields {
+                            this.visit_item(field);
                         }
                     }
                 }
-                for impl_id in &struct_.impls {
-                    this.visit_item(impl_id);
-                }
-            },
-        );
+            }
+            for impl_id in &struct_.impls {
+                this.visit_item(impl_id);
+            }
+        });
     }
 
     fn visit_union(&mut self, item: &Item, union_: &rustdoc_types::Union) {
-        self.visit_container(
-            item,
-            SearchItemKind::Union,
-            false,
-            &[],
-            |this, include_children| {
-                if include_children {
-                    for field in &union_.fields {
-                        this.visit_item(field);
-                    }
+        self.visit_container(item, SearchItemKind::Union, |this, include_children| {
+            if include_children {
+                for field in &union_.fields {
+                    this.visit_item(field);
                 }
-                for impl_id in &union_.impls {
-                    this.visit_item(impl_id);
-                }
-            },
-        );
+            }
+            for impl_id in &union_.impls {
+                this.visit_item(impl_id);
+            }
+        });
     }
 
     fn visit_enum(&mut self, item: &Item, enum_: &rustdoc_types::Enum) {
-        self.visit_container(
-            item,
-            SearchItemKind::Enum,
-            false,
-            &[],
-            |this, include_children| {
-                if include_children {
-                    for variant_id in &enum_.variants {
-                        this.visit_item(variant_id);
-                    }
+        self.visit_container(item, SearchItemKind::Enum, |this, include_children| {
+            if include_children {
+                for variant_id in &enum_.variants {
+                    this.visit_item(variant_id);
                 }
-                for impl_id in &enum_.impls {
-                    this.visit_item(impl_id);
-                }
-            },
-        );
+            }
+            for impl_id in &enum_.impls {
+                this.visit_item(impl_id);
+            }
+        });
     }
 
     fn visit_variant(&mut self, item: &Item, variant: &rustdoc_types::Variant) {
         self.visit_container(
             item,
             SearchItemKind::EnumVariant,
-            false,
-            &[],
             |this, include_children| {
                 if include_children {
                     match &variant.kind {
@@ -669,57 +649,39 @@ impl<'a> IndexBuilder<'a> {
     }
 
     fn visit_trait(&mut self, item: &Item, trait_: &rustdoc_types::Trait) {
-        self.visit_container(
-            item,
-            SearchItemKind::Trait,
-            false,
-            &[],
-            |this, include_children| {
-                if include_children {
-                    for assoc_id in &trait_.items {
-                        if let Some(assoc) = this.crate_data.index.get(assoc_id) {
-                            match &assoc.inner {
-                                ItemEnum::Function(_) => {
-                                    this.record_trait_member(assoc, SearchItemKind::TraitMethod)
-                                }
-                                ItemEnum::AssocConst { .. } => {
-                                    this.record_trait_member(assoc, SearchItemKind::AssocConst)
-                                }
-                                ItemEnum::AssocType { .. } => {
-                                    this.record_trait_member(assoc, SearchItemKind::AssocType)
-                                }
-                                _ => this.visit_item(assoc_id),
+        self.visit_container(item, SearchItemKind::Trait, |this, include_children| {
+            if include_children {
+                for assoc_id in &trait_.items {
+                    if let Some(assoc) = this.crate_data.index.get(assoc_id) {
+                        match &assoc.inner {
+                            ItemEnum::Function(_) => {
+                                this.record_simple(assoc, SearchItemKind::TraitMethod)
                             }
+                            ItemEnum::AssocConst { .. } => {
+                                this.record_simple(assoc, SearchItemKind::AssocConst)
+                            }
+                            ItemEnum::AssocType { .. } => {
+                                this.record_simple(assoc, SearchItemKind::AssocType)
+                            }
+                            _ => this.visit_item(assoc_id),
                         }
                     }
                 }
-                for impl_id in &trait_.implementations {
-                    this.visit_item(impl_id);
-                }
-            },
-        );
-    }
-
-    fn visit_function(&mut self, item: &Item) {
-        self.record_simple(item, SearchItemKind::Function);
-    }
-
-    fn record_trait_member(&mut self, item: &Item, kind: SearchItemKind) {
-        let segment = self.make_segment(item, kind, None);
-        self.record_item(item, kind, &segment, false, &[]);
+            }
+            for impl_id in &trait_.implementations {
+                this.visit_item(impl_id);
+            }
+        });
     }
 
     fn visit_container(
         &mut self,
         item: &Item,
         kind: SearchItemKind,
-        always_include: bool,
-        extra_ancestors: &[Id],
         visit_children: impl FnOnce(&mut Self, bool),
     ) {
         let segment = self.make_segment(item, kind, None);
-        let include_children =
-            self.record_item(item, kind, &segment, always_include, extra_ancestors);
+        let include_children = self.record_item(item, kind, &segment, false, &[]);
         self.stack.push(PathStackEntry {
             id: Some(item.id),
             segment,
@@ -733,175 +695,69 @@ impl<'a> IndexBuilder<'a> {
             return;
         }
 
-        let mut pushed: Vec<PathStackEntry> = Vec::new();
-
-        if let Some(target_entry) = self.impl_target_entry(&impl_.for_) {
-            let has_target = target_entry
-                .id
-                .and_then(|id| {
-                    self.stack
-                        .iter()
-                        .find(|entry| entry.id == Some(id))
-                        .map(|_| ())
-                })
-                .is_some();
-            if !has_target {
-                self.stack.push(target_entry.clone());
-                pushed.push(target_entry);
-            }
+        let depth = self.stack.len();
+        let target_entry = self.impl_target_entry(&impl_.for_);
+        let has_target = target_entry
+            .id
+            .is_some_and(|id| self.stack.iter().any(|entry| entry.id == Some(id)));
+        if !has_target {
+            self.stack.push(target_entry);
         }
-
         if let Some(trait_entry) = self.impl_trait_entry(&impl_.trait_) {
-            self.stack.push(trait_entry.clone());
-            pushed.push(trait_entry);
+            self.stack.push(trait_entry);
         }
 
-        let is_trait_impl = impl_.trait_.is_some();
         for member_id in &impl_.items {
-            if let Some(member) = self.crate_data.index.get(member_id) {
-                match &member.inner {
-                    ItemEnum::Function(_) => self.record_impl_member(
-                        impl_item.id,
-                        member,
-                        SearchItemKind::Method,
-                        is_trait_impl,
-                    ),
-                    ItemEnum::AssocConst { .. } => self.record_impl_member(
-                        impl_item.id,
-                        member,
-                        SearchItemKind::AssocConst,
-                        is_trait_impl,
-                    ),
-                    ItemEnum::AssocType { .. } => self.record_impl_member(
-                        impl_item.id,
-                        member,
-                        SearchItemKind::AssocType,
-                        is_trait_impl,
-                    ),
-                    ItemEnum::TypeAlias(_) => self.record_impl_member(
-                        impl_item.id,
-                        member,
-                        SearchItemKind::TypeAlias,
-                        is_trait_impl,
-                    ),
-                    ItemEnum::Constant { .. } => self.record_impl_member(
-                        impl_item.id,
-                        member,
-                        SearchItemKind::Constant,
-                        is_trait_impl,
-                    ),
-                    _ => self.visit_item(member_id),
+            let Some(member) = self.crate_data.index.get(member_id) else {
+                continue;
+            };
+            let kind = match &member.inner {
+                ItemEnum::Function(_) => SearchItemKind::Method,
+                ItemEnum::AssocConst { .. } => SearchItemKind::AssocConst,
+                ItemEnum::AssocType { .. } => SearchItemKind::AssocType,
+                ItemEnum::TypeAlias(_) => SearchItemKind::TypeAlias,
+                ItemEnum::Constant { .. } => SearchItemKind::Constant,
+                _ => {
+                    self.visit_item(member_id);
+                    continue;
                 }
-            }
+            };
+            let segment = self.make_segment(member, kind, None);
+            self.record_item(member, kind, &segment, false, &[impl_item.id]);
         }
 
-        for _ in 0..pushed.len() {
-            self.stack.pop();
-        }
-    }
-
-    fn record_impl_member(
-        &mut self,
-        impl_id: Id,
-        item: &Item,
-        kind: SearchItemKind,
-        _is_trait_impl: bool,
-    ) {
-        let segment = self.make_segment(item, kind, None);
-        self.record_item(item, kind, &segment, false, &[impl_id]);
+        self.stack.truncate(depth);
     }
 
     fn impl_trait_entry(&self, trait_path: &Option<rustdoc_types::Path>) -> Option<PathStackEntry> {
-        trait_path.as_ref().map(|path| {
-            let display = render_path(path);
-            let (id, kind, is_public) =
-                if let Some(trait_item) = self.crate_data.index.get(&path.id) {
-                    (
-                        Some(path.id),
-                        SearchItemKind::Trait,
-                        matches!(
-                            trait_item.visibility,
-                            Visibility::Public | Visibility::Default
-                        ),
-                    )
-                } else {
-                    (None, SearchItemKind::Trait, true)
-                };
-            PathStackEntry {
-                id,
-                segment: SearchPathSegment {
-                    name: display.clone(),
-                    display_name: display,
-                    kind,
-                    is_public,
-                },
-            }
+        let path = trait_path.as_ref()?;
+        let trait_item = self.crate_data.index.get(&path.id);
+        let display = render_path(path);
+        Some(PathStackEntry {
+            id: trait_item.map(|_| path.id),
+            segment: SearchPathSegment {
+                name: display.clone(),
+                display_name: display,
+                kind: SearchItemKind::Trait,
+                is_public: trait_item.is_none_or(is_public),
+            },
         })
     }
 
-    fn impl_target_entry(&self, ty: &rustdoc_types::Type) -> Option<PathStackEntry> {
-        match ty {
-            rustdoc_types::Type::ResolvedPath(path) => {
-                let name = render_type(ty);
-                if let Some(item) = self.crate_data.index.get(&path.id) {
-                    let kind = self
-                        .kind_from_item(item)
-                        .unwrap_or(SearchItemKind::ImplTarget);
-                    let segment = self.make_segment(item, kind, None);
-                    Some(PathStackEntry {
-                        id: Some(item.id),
-                        segment: SearchPathSegment {
-                            name: name.clone(),
-                            display_name: name,
-                            kind: SearchItemKind::ImplTarget,
-                            is_public: segment.is_public,
-                        },
-                    })
-                } else {
-                    Some(PathStackEntry {
-                        id: None,
-                        segment: SearchPathSegment {
-                            name: name.clone(),
-                            display_name: name,
-                            kind: SearchItemKind::ImplTarget,
-                            is_public: true,
-                        },
-                    })
-                }
-            }
-            _ => {
-                let name = render_type(ty);
-                Some(PathStackEntry {
-                    id: None,
-                    segment: SearchPathSegment {
-                        name: name.clone(),
-                        display_name: name,
-                        kind: SearchItemKind::ImplTarget,
-                        is_public: true,
-                    },
-                })
-            }
-        }
-    }
-
-    fn kind_from_item(&self, item: &Item) -> Option<SearchItemKind> {
-        match item.inner {
-            ItemEnum::Module(_) => Some(SearchItemKind::Module),
-            ItemEnum::Struct(_) => Some(SearchItemKind::Struct),
-            ItemEnum::Enum(_) => Some(SearchItemKind::Enum),
-            ItemEnum::Union(_) => Some(SearchItemKind::Union),
-            ItemEnum::Trait(_) => Some(SearchItemKind::Trait),
-            ItemEnum::TraitAlias(_) => Some(SearchItemKind::TraitAlias),
-            ItemEnum::Function(_) => Some(SearchItemKind::Function),
-            ItemEnum::TypeAlias(_) => Some(SearchItemKind::TypeAlias),
-            ItemEnum::Constant { .. } => Some(SearchItemKind::Constant),
-            ItemEnum::Static(_) => Some(SearchItemKind::Static),
-            ItemEnum::Macro(_) => Some(SearchItemKind::Macro),
-            ItemEnum::ProcMacro(_) => Some(SearchItemKind::ProcMacro),
-            ItemEnum::Primitive(_) => Some(SearchItemKind::Primitive),
-            ItemEnum::StructField(_) => Some(SearchItemKind::Field),
-            ItemEnum::Variant(_) => Some(SearchItemKind::EnumVariant),
+    fn impl_target_entry(&self, ty: &rustdoc_types::Type) -> PathStackEntry {
+        let target = match ty {
+            rustdoc_types::Type::ResolvedPath(path) => self.crate_data.index.get(&path.id),
             _ => None,
+        };
+        let name = render_type(ty);
+        PathStackEntry {
+            id: target.map(|item| item.id),
+            segment: SearchPathSegment {
+                name: name.clone(),
+                display_name: name,
+                kind: SearchItemKind::ImplTarget,
+                is_public: target.is_none_or(is_public),
+            },
         }
     }
 
@@ -931,7 +787,7 @@ impl<'a> IndexBuilder<'a> {
             name: raw_name,
             display_name,
             kind,
-            is_public: matches!(item.visibility, Visibility::Public | Visibility::Default),
+            is_public: is_public(item),
         }
     }
 
@@ -958,7 +814,7 @@ impl<'a> IndexBuilder<'a> {
         ancestors.extend(extra_ancestors.iter().copied());
 
         let path_string = join_path(&path);
-        let signature = self.signature_for(item, kind);
+        let signature = signature::item_signature(self.crate_data, item, kind);
         let result = SearchEntry {
             item_id: item.id,
             kind,
@@ -974,16 +830,15 @@ impl<'a> IndexBuilder<'a> {
         self.entries.push(result);
         true
     }
-    fn signature_for(&self, item: &Item, kind: SearchItemKind) -> Option<String> {
-        signature::item_signature(self.crate_data, item, kind)
-    }
 
     fn should_include(&self, item: &Item) -> bool {
-        if self.include_private {
-            return true;
-        }
-        matches!(item.visibility, Visibility::Public | Visibility::Default)
+        self.include_private || is_public(item)
     }
+}
+
+/// Whether an item is visible outside its module.
+fn is_public(item: &Item) -> bool {
+    matches!(item.visibility, Visibility::Public | Visibility::Default)
 }
 
 fn join_path(path: &[SearchPathSegment]) -> String {
