@@ -114,10 +114,8 @@ pub struct SnapshotStore {
 /// Validated filesystem state for one generated tree.
 #[derive(Debug)]
 struct TreeState {
-    /// Generated Rust files keyed by relative path.
-    generated: BTreeMap<String, Vec<u8>>,
-    /// Owned index bytes, if present.
-    index: Option<Vec<u8>>,
+    /// Generated Rust files and the owned index, keyed by relative path.
+    owned: BTreeMap<String, Vec<u8>>,
     /// Whether the tree contains the generated legacy marker.
     legacy_marker: bool,
     /// Sorted entries that Ruskel does not own.
@@ -281,8 +279,7 @@ fn validate_tree(path: &Path, allow_unexpected: bool) -> Result<TreeState> {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return Ok(TreeState {
-                generated: BTreeMap::new(),
-                index: None,
+                owned: BTreeMap::new(),
                 legacy_marker: false,
                 unexpected: Vec::new(),
             });
@@ -300,8 +297,7 @@ fn validate_tree(path: &Path, allow_unexpected: bool) -> Result<TreeState> {
             "destination must be a directory and not a symlink",
         ));
     }
-    let mut generated = BTreeMap::new();
-    let mut index = None;
+    let mut owned = BTreeMap::new();
     let mut legacy_marker = false;
     let mut unexpected = Vec::new();
     for entry in directory_entries(path)? {
@@ -324,12 +320,11 @@ fn validate_tree(path: &Path, allow_unexpected: bool) -> Result<TreeState> {
         };
         if name == LEGACY_MARKER_FILENAME && has_header(&bytes, LEGACY_MARKER_HEADER) {
             legacy_marker = true;
-        } else if name == INDEX_FILENAME && has_header(&bytes, GENERATED_INDEX_HEADER) {
-            index = Some(bytes);
-        } else if file.extension().and_then(|extension| extension.to_str()) == Some("rs")
-            && has_header(&bytes, GENERATED_SOURCE_HEADER)
+        } else if (name == INDEX_FILENAME && has_header(&bytes, GENERATED_INDEX_HEADER))
+            || (file.extension().and_then(|extension| extension.to_str()) == Some("rs")
+                && has_header(&bytes, GENERATED_SOURCE_HEADER))
         {
-            generated.insert(name.to_string(), bytes);
+            owned.insert(name.to_string(), bytes);
         } else {
             unexpected.push(entry);
         }
@@ -342,8 +337,7 @@ fn validate_tree(path: &Path, allow_unexpected: bool) -> Result<TreeState> {
         ));
     }
     Ok(TreeState {
-        generated,
-        index,
+        owned,
         legacy_marker,
         unexpected,
     })
@@ -370,41 +364,20 @@ fn directory_entries(path: &Path) -> Result<Vec<PathBuf>> {
         .collect()
 }
 
-/// Build only the desired generated Rust files.
-fn desired_files(snapshot: &ApiSnapshot) -> BTreeMap<String, Vec<u8>> {
+/// Build the desired generated Rust files and the one owned Markdown index.
+fn desired_tree(snapshot: &ApiSnapshot) -> BTreeMap<String, Vec<u8>> {
     snapshot
         .crates()
         .iter()
-        .map(|entry| {
-            (
-                entry.filename().to_string(),
-                entry.contents().as_bytes().to_vec(),
-            )
-        })
+        .map(|entry| (entry.filename(), entry.contents()))
+        .chain([(INDEX_FILENAME, snapshot.index())])
+        .map(|(name, contents)| (name.to_string(), contents.as_bytes().to_vec()))
         .collect()
-}
-
-/// Add the one owned Markdown index to the desired Rust files.
-fn desired_tree(snapshot: &ApiSnapshot) -> BTreeMap<String, Vec<u8>> {
-    let mut files = desired_files(snapshot);
-    files.insert(
-        INDEX_FILENAME.to_string(),
-        snapshot.index().as_bytes().to_vec(),
-    );
-    files
 }
 
 /// Compare a validated complete tree byte-for-byte.
 fn tree_is_identical(state: &TreeState, desired: &BTreeMap<String, Vec<u8>>) -> bool {
-    !state.legacy_marker
-        && state.unexpected.is_empty()
-        && state.generated
-            == desired
-                .iter()
-                .filter(|(name, _)| name.as_str() != INDEX_FILENAME)
-                .map(|(name, bytes)| (name.clone(), bytes.clone()))
-                .collect()
-        && state.index.as_deref() == desired.get(INDEX_FILENAME).map(Vec::as_slice)
+    !state.legacy_marker && state.unexpected.is_empty() && state.owned == *desired
 }
 
 /// Build one canonical typed comparison report.
@@ -421,12 +394,7 @@ fn report(
             let kind = if current.unexpected.iter().any(|entry| entry == path) {
                 SnapshotChangeKind::Unexpected
             } else {
-                let actual = if name == INDEX_FILENAME {
-                    current.index.as_ref()
-                } else {
-                    current.generated.get(name)
-                };
-                match actual {
+                match current.owned.get(name) {
                     Some(actual) if actual == bytes => SnapshotChangeKind::Unchanged,
                     Some(_) => SnapshotChangeKind::Changed,
                     None => SnapshotChangeKind::Added,
@@ -439,7 +407,7 @@ fn report(
         })
         .collect::<Vec<_>>();
     let mut trailing = current
-        .generated
+        .owned
         .keys()
         .filter(|name| !desired.contains_key(*name))
         .map(|name| SnapshotChange {
@@ -447,12 +415,6 @@ fn report(
             kind: SnapshotChangeKind::Removed,
         })
         .collect::<Vec<_>>();
-    if current.index.is_some() && !desired.contains_key(INDEX_FILENAME) {
-        trailing.push(SnapshotChange {
-            path: PathBuf::from(INDEX_FILENAME),
-            kind: SnapshotChangeKind::Removed,
-        });
-    }
     if current.legacy_marker {
         trailing.push(SnapshotChange {
             path: PathBuf::from(LEGACY_MARKER_FILENAME),
