@@ -65,23 +65,16 @@ pub fn ensure_nightly_with_docs() -> Result<bool> {
 
 /// Return the SHA-256 identity of one compiler description.
 pub fn toolchain_identity(toolchain: &str) -> Result<String> {
-    let output = run_command(
-        "rustup",
-        &["run", toolchain, "rustc", "-vV"],
-        true,
-        &format!("Failed to identify toolchain '{toolchain}'"),
-    )?;
-    ensure_success(
-        &output,
-        &format!(
-            "toolchain '{toolchain}' is not available. Run: rustup toolchain install {toolchain}"
-        ),
-    )?;
-    Ok(identity_from_stdout(&output.stdout))
+    Ok(identity_from_stdout(&compiler_description(toolchain)?))
 }
 
 /// Return the host target reported by the selected compiler.
 pub fn host_target(toolchain: &str) -> Result<String> {
+    parse_host_target(&compiler_description(toolchain)?)
+}
+
+/// Return the verbose `rustc -vV` description of a toolchain's compiler.
+fn compiler_description(toolchain: &str) -> Result<Vec<u8>> {
     let output = run_command(
         "rustup",
         &["run", toolchain, "rustc", "-vV"],
@@ -94,7 +87,7 @@ pub fn host_target(toolchain: &str) -> Result<String> {
             "toolchain '{toolchain}' is not available. Run: rustup toolchain install {toolchain}"
         ),
     )?;
-    parse_host_target(&output.stdout)
+    Ok(output.stdout)
 }
 
 /// Locate a binary installed for the selected toolchain.
