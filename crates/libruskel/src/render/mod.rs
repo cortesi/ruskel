@@ -66,6 +66,21 @@ fn must_get<'a>(crate_data: &'a Crate, id: &Id) -> Result<&'a Item> {
         .ok_or_else(|| RuskelError::ItemNotFound(format!("{id:?}")))
 }
 
+/// Give a re-exported declaration the attributes, docs, and deprecation of
+/// its `use` site. Use-site attributes come first, and use-site docs and
+/// deprecation replace the declaration's own.
+fn merge_use_site(declaration: &mut Item, use_item: &Item) {
+    let mut attrs = use_item.attrs.clone();
+    attrs.append(&mut declaration.attrs);
+    declaration.attrs = attrs;
+    if use_item.docs.is_some() {
+        declaration.docs.clone_from(&use_item.docs);
+    }
+    if use_item.deprecation.is_some() {
+        declaration.deprecation.clone_from(&use_item.deprecation);
+    }
+}
+
 /// Whether an indexed item belongs to the crate being rendered.
 fn is_local_item(crate_data: &Crate, id: &Id) -> bool {
     let root_crate_id = crate_data
@@ -1178,11 +1193,7 @@ impl RenderState<'_, '_> {
             let mut aliased_item = imported_item.clone();
             aliased_item.name = Some(import.name.clone());
             if self.is_snapshot() {
-                let mut occurrence_attributes = item.attrs.clone();
-                occurrence_attributes.extend(aliased_item.attrs);
-                aliased_item.attrs = occurrence_attributes;
-                aliased_item.docs = item.docs.clone().or(aliased_item.docs);
-                aliased_item.deprecation = item.deprecation.clone().or(aliased_item.deprecation);
+                merge_use_site(&mut aliased_item, item);
             } else if imported_item.name.as_deref() == Some(import.name.as_str()) {
                 return self.render_item(path_prefix, imported_item, Some(use_id), true);
             }
@@ -2000,11 +2011,7 @@ impl RenderState<'_, '_> {
             let mut declaration = target.clone();
             declaration.name = Some(visible_name.to_string());
             if matches!(&item.inner, ItemEnum::Use(_)) {
-                let mut attributes = item.attrs.clone();
-                attributes.extend(declaration.attrs);
-                declaration.attrs = attributes;
-                declaration.docs = item.docs.clone().or(declaration.docs);
-                declaration.deprecation = item.deprecation.clone().or(declaration.deprecation);
+                merge_use_site(&mut declaration, item);
             }
             let category = snapshot_category(&declaration);
             let mut fragment = self.render_item(prefix, &declaration, Some(module_id), true)?;
