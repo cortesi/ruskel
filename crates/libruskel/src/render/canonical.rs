@@ -322,10 +322,7 @@ fn validate_item(
     if !active.insert(id) {
         return Ok(());
     }
-    let item = crate_data
-        .index
-        .get(&id)
-        .ok_or_else(|| RuskelError::ItemNotFound(format!("{id:?}")))?;
+    let item = super::must_get(crate_data, &id)?;
     let is_root = id == crate_data.root;
     let public =
         is_root || forced_by_public_reexport || matches!(item.visibility, Visibility::Public);
@@ -413,10 +410,7 @@ fn validate_item(
 /// Validate the implementations that snapshot rendering emits as impl blocks.
 fn validate_impls(crate_data: &Crate, impls: &[Id], active: &mut HashSet<Id>) -> Result<()> {
     for id in impls {
-        let item = crate_data
-            .index
-            .get(id)
-            .ok_or_else(|| RuskelError::ItemNotFound(format!("{id:?}")))?;
+        let item = super::must_get(crate_data, id)?;
         if let ItemEnum::Impl(impl_) = &item.inner
             && is_snapshot_impl(impl_)
         {
