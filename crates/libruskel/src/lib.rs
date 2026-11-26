@@ -1,4 +1,3 @@
-#![warn(missing_docs)]
 //! Ruskel generates skeletonized versions of Rust crates.
 //!
 //! It produces a single-page, syntactically valid Rust code representation of a
@@ -20,7 +19,6 @@
 
 mod cargo_env;
 
-/// Dedicated cache ownership and lifecycle controls.
 mod cache;
 /// Utilities for normalising rustdoc structures before rendering.
 mod crateutils;
@@ -29,7 +27,6 @@ mod error;
 /// Frontmatter formatting and configuration helpers.
 mod frontmatter;
 pub mod highlight;
-/// Identifier helpers shared across rendering code.
 mod keywords;
 /// Rendering logic that turns rustdoc data into skeleton code.
 mod render;
@@ -37,23 +34,17 @@ mod render;
 mod ruskel;
 /// Rustdoc execution, caching, retry, and diagnostic handling.
 mod rustdoc_build;
-/// Search and indexing utilities used by the CLI.
 mod search;
-/// Item-ID selections shared by filtering and search rendering.
 mod selection;
-/// Shared signature formatting used by search and rendering.
 mod signature;
-/// Canonical workspace API snapshot capture.
 mod snapshot;
 /// Standard-library rustdoc loading and re-export mapping.
 mod stdlib;
 /// Generated standard-library module mapping.
 mod stdlib_mapping;
-/// Target parsing helpers for user-provided specifications.
 mod target;
 /// Filesystem, registry, and standard-library target resolution.
 mod target_resolution;
-/// Shared nightly/rustup helpers.
 pub mod toolchain;
 
 pub use ruskel::{CrateRequest, Ruskel};

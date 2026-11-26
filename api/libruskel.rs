@@ -1035,7 +1035,6 @@ pub mod highlight {
 }
 
 pub mod toolchain {
-    //! Shared nightly/rustup helpers.
     //! Shared nightly and `rustup` helpers.
 
     /// Ensure the nightly toolchain exists and report whether the `rust-docs-json`
