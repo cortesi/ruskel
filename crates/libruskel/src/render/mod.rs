@@ -842,6 +842,17 @@ impl RenderState<'_, '_> {
         matches!(self.config.profile, RenderProfile::SnapshotV1 { .. })
     }
 
+    /// Build the signature that every renderable item of `kind` has.
+    fn required_signature(&self, item: &Item, kind: SearchItemKind) -> Result<String> {
+        signature::item_signature(self.crate_data, item, kind).ok_or_else(|| {
+            RuskelError::Generate(format!(
+                "failed to build {} signature for '{}'",
+                kind.label(),
+                render_name(item)
+            ))
+        })
+    }
+
     /// Render documentation and retained snapshot attributes.
     fn item_prefix(&self, item: &Item) -> Result<String> {
         let mut output = String::new();
@@ -1118,13 +1129,7 @@ impl RenderState<'_, '_> {
     /// Render a type alias with generics, bounds, and visibility.
     fn render_type_alias(&self, item: &Item) -> Result<String> {
         let mut output = self.item_prefix(item)?;
-        let signature = signature::item_signature(self.crate_data, item, SearchItemKind::TypeAlias)
-            .ok_or_else(|| {
-                RuskelError::Generate(format!(
-                    "failed to build type alias signature for '{}'",
-                    render_name(item)
-                ))
-            })?;
+        let signature = self.required_signature(item, SearchItemKind::TypeAlias)?;
         output.push_str(&format!("{signature};\n\n"));
 
         Ok(output)
@@ -1562,13 +1567,7 @@ impl RenderState<'_, '_> {
             let inline_traits = self.collect_inline_derive_traits(&union_.impls)?;
             Self::push_inline_derive_attribute(&mut output, &inline_traits);
         }
-        let signature = signature::item_signature(self.crate_data, item, SearchItemKind::Union)
-            .ok_or_else(|| {
-                RuskelError::Generate(format!(
-                    "failed to build union signature for '{}'",
-                    render_name(item)
-                ))
-            })?;
+        let signature = self.required_signature(item, SearchItemKind::Union)?;
         output.push_str(&format!("{signature} {{\n"));
         for field in &union_.fields {
             output.push_str(&self.render_struct_field(field, false)?);
@@ -1598,13 +1597,7 @@ impl RenderState<'_, '_> {
             Self::push_inline_derive_attribute(&mut output, &inline_traits);
         }
 
-        let signature = signature::item_signature(self.crate_data, item, SearchItemKind::Enum)
-            .ok_or_else(|| {
-                RuskelError::Generate(format!(
-                    "failed to build enum signature for '{}'",
-                    render_name(item)
-                ))
-            })?;
+        let signature = self.required_signature(item, SearchItemKind::Enum)?;
         output.push_str(&format!("{signature} {{\n"));
 
         for variant_id in &enum_.variants {
@@ -1708,13 +1701,7 @@ impl RenderState<'_, '_> {
         let selection_active = self.selection().is_some();
         let expand_children = self.selection_expands(&item.id);
 
-        let signature = signature::item_signature(self.crate_data, item, SearchItemKind::Trait)
-            .ok_or_else(|| {
-                RuskelError::Generate(format!(
-                    "failed to build trait signature for '{}'",
-                    render_name(item)
-                ))
-            })?;
+        let signature = self.required_signature(item, SearchItemKind::Trait)?;
         output.push_str(&format!("{signature} {{\n"));
 
         if self.is_snapshot() {
@@ -1760,14 +1747,7 @@ impl RenderState<'_, '_> {
     fn render_trait_alias(&self, item: &Item) -> Result<String> {
         let _alias = try_extract_item!(item, ItemEnum::TraitAlias)?;
         let mut output = self.item_prefix(item)?;
-        let signature =
-            signature::item_signature(self.crate_data, item, SearchItemKind::TraitAlias)
-                .ok_or_else(|| {
-                    RuskelError::Generate(format!(
-                        "failed to build trait alias signature for '{}'",
-                        render_name(item)
-                    ))
-                })?;
+        let signature = self.required_signature(item, SearchItemKind::TraitAlias)?;
         output.push_str(&format!("{signature};\n\n"));
         Ok(output)
     }
@@ -1819,13 +1799,7 @@ impl RenderState<'_, '_> {
             Self::push_inline_derive_attribute(&mut output, &inline_traits);
         }
 
-        let signature = signature::item_signature(self.crate_data, item, SearchItemKind::Struct)
-            .ok_or_else(|| {
-                RuskelError::Generate(format!(
-                    "failed to build struct signature for '{}'",
-                    render_name(item)
-                ))
-            })?;
+        let signature = self.required_signature(item, SearchItemKind::Struct)?;
 
         match &struct_.kind {
             StructKind::Unit => {
@@ -1931,13 +1905,7 @@ impl RenderState<'_, '_> {
         let mut output = self.item_prefix(item)?;
 
         let (_type_, const_) = try_extract_item!(item, ItemEnum::Constant { type_, const_ })?;
-        let signature = signature::item_signature(self.crate_data, item, SearchItemKind::Constant)
-            .ok_or_else(|| {
-                RuskelError::Generate(format!(
-                    "failed to build constant signature for '{}'",
-                    render_name(item)
-                ))
-            })?;
+        let signature = self.required_signature(item, SearchItemKind::Constant)?;
         output.push_str(&format!(
             "{signature} = {};\n\n",
             render_expression(&const_.expr)
@@ -1950,13 +1918,7 @@ impl RenderState<'_, '_> {
     fn render_static(&self, item: &Item) -> Result<String> {
         let static_ = try_extract_item!(item, ItemEnum::Static)?;
         let mut output = self.item_prefix(item)?;
-        let signature = signature::item_signature(self.crate_data, item, SearchItemKind::Static)
-            .ok_or_else(|| {
-                RuskelError::Generate(format!(
-                    "failed to build static signature for '{}'",
-                    render_name(item)
-                ))
-            })?;
+        let signature = self.required_signature(item, SearchItemKind::Static)?;
         output.push_str(&format!(
             "{signature} = {};\n\n",
             render_expression(&static_.expr)
@@ -2311,13 +2273,7 @@ impl RenderState<'_, '_> {
         } else {
             SearchItemKind::Function
         };
-        let signature =
-            signature::item_signature(self.crate_data, item, kind).ok_or_else(|| {
-                RuskelError::Generate(format!(
-                    "failed to build function signature for '{}'",
-                    render_name(item)
-                ))
-            })?;
+        let signature = self.required_signature(item, kind)?;
         output.push_str(&signature);
 
         // Use semicolon for trait method declarations, empty body for
