@@ -7,7 +7,7 @@ mod maintenance;
 mod owner;
 mod report;
 
-pub use owner::{BuildLease, CacheHandle};
+pub use owner::{BuildLease, CacheHandle, CacheOwner};
 pub use report::{
     CacheIssue, CacheStatus, CleanReport, ToolchainCacheStatus, WorkspaceCacheStatus,
 };

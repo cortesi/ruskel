@@ -17,7 +17,7 @@ use super::{
     target_resolution::{ResolvedSource, ResolvedTarget, RootTarget, create_quiet_cargo_config},
 };
 use crate::{
-    cache::{BuildLease, CacheHandle},
+    cache::{BuildLease, CacheHandle, CacheOwner},
     cargo_env,
     error::{Result, RuskelError, convert_cargo_error},
     toolchain::{remove_loader_paths, toolchain_identity},
@@ -61,26 +61,11 @@ pub fn build(resolved: &ResolvedTarget, options: &CrateReadOptions) -> Result<Cr
         ) {
             Ok(lease) => lease,
             Err(error) if owner.is_entry_error(&error) && retry_budget.take_storage_retry() => {
-                let original = error.to_string();
-                let quarantine = match owner
-                    .quarantine_workspace(&toolchain_before, &selection.workspace_root)
-                {
-                    Ok(Some(path)) => {
-                        format!("moved the damaged cache entry to '{}'", path.display())
-                    }
-                    Ok(None) => "the damaged cache entry did not exist".to_string(),
-                    Err(quarantine_error) => {
-                        format!("could not move the damaged cache entry: {quarantine_error}")
-                    }
-                };
-                let maintenance = match owner.recover_storage(&toolchain_before) {
-                    Ok(action) => action,
-                    Err(maintenance_error) => {
-                        format!("synchronous maintenance failed: {maintenance_error}")
-                    }
-                };
-                owner.signal_maintenance(&toolchain_before, false);
-                storage_retry = Some((original, format!("{quarantine}; {maintenance}")));
+                let entry_move = describe_entry_move(
+                    owner.quarantine_workspace(&toolchain_before, &selection.workspace_root),
+                );
+                let recovery = recover_for_retry(&owner, &toolchain_before, &entry_move);
+                storage_retry = Some((error.to_string(), recovery));
                 continue;
             }
             Err(error) => return Err(with_recovery_context(&mut storage_retry, error)),
@@ -120,22 +105,10 @@ pub fn build(resolved: &ResolvedTarget, options: &CrateReadOptions) -> Result<Cr
                 return Ok(crate_read);
             }
             Err(BuildAttemptFailure::Storage(error)) if retry_budget.take_storage_retry() => {
-                let original = error.to_string();
-                let recovery = match lease.move_to_trash() {
-                    Ok(path) => {
-                        format!("moved the damaged cache entry to '{}'", path.display())
-                    }
-                    Err(recovery_error) => {
-                        format!("could not move the damaged cache entry: {recovery_error}")
-                    }
-                };
+                let entry_move = describe_entry_move(lease.move_to_trash().map(Some));
                 drop(lease);
-                let maintenance = match owner.recover_storage(&toolchain_before) {
-                    Ok(action) => action,
-                    Err(error) => format!("synchronous maintenance failed: {error}"),
-                };
-                owner.signal_maintenance(&toolchain_before, false);
-                storage_retry = Some((original, format!("{recovery}; {maintenance}")));
+                let recovery = recover_for_retry(&owner, &toolchain_before, &entry_move);
+                storage_retry = Some((error.to_string(), recovery));
             }
             Err(failure) => {
                 let retry_error = failure.into_error();
@@ -148,6 +121,25 @@ pub fn build(resolved: &ResolvedTarget, options: &CrateReadOptions) -> Result<Cr
     Err(RuskelError::Generate(
         "Ruskel exhausted the rustdoc build retry budget".to_string(),
     ))
+}
+
+/// Describe how a damaged cache entry left the build tree before a retry.
+fn describe_entry_move(moved: Result<Option<PathBuf>>) -> String {
+    match moved {
+        Ok(Some(path)) => format!("moved the damaged cache entry to '{}'", path.display()),
+        Ok(None) => "the damaged cache entry did not exist".to_string(),
+        Err(error) => format!("could not move the damaged cache entry: {error}"),
+    }
+}
+
+/// Recover cache storage before a retry, and describe the entry move and the
+/// recovery together.
+fn recover_for_retry(owner: &CacheOwner, toolchain: &str, entry_move: &str) -> String {
+    let maintenance = owner
+        .recover_storage(toolchain)
+        .unwrap_or_else(|error| format!("synchronous maintenance failed: {error}"));
+    owner.signal_maintenance(toolchain, false);
+    format!("{entry_move}; {maintenance}")
 }
 
 /// Determine which Cargo target should be used for rustdoc JSON generation.
