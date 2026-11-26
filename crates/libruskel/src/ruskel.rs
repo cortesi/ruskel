@@ -328,10 +328,9 @@ impl Ruskel {
             index
                 .entries()
                 .iter()
-                .cloned()
                 .map(|entry| ListItem {
                     kind: entry.kind,
-                    path: entry.path_string,
+                    path: entry.path_string.clone(),
                 })
                 .collect()
         };
