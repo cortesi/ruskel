@@ -1096,11 +1096,7 @@ impl RenderState<'_, '_> {
     /// Render a new-style declarative macro while stripping rustdoc
     /// placeholders.
     fn render_new_style_macro(&self, macro_src: &str) -> String {
-        if MACRO_PLACEHOLDER_REGEX.is_match(macro_src) {
-            MACRO_PLACEHOLDER_REGEX.replace(macro_src, "}").to_string()
-        } else {
-            macro_src.to_string()
-        }
+        MACRO_PLACEHOLDER_REGEX.replace(macro_src, "}").into_owned()
     }
 
     /// Render a `macro_rules!` macro, escaping reserved names when needed.
@@ -1593,10 +1589,7 @@ impl RenderState<'_, '_> {
                 let include_variant_fields = include_all_variants
                     || !selection_active
                     || self.selection_matches(&variant_item.id);
-                let rendered = self.render_enum_variant(variant_item, include_variant_fields)?;
-                if !rendered.is_empty() {
-                    output.push_str(&rendered);
-                }
+                output.push_str(&self.render_enum_variant(variant_item, include_variant_fields)?);
             }
         }
 
@@ -1648,11 +1641,12 @@ impl RenderState<'_, '_> {
                         || include_all_fields
                         || self.selection_context_contains(field)
                     {
-                        let rendered = self
-                            .render_struct_field(field, include_all_fields || !selection_active)?;
-                        if !rendered.is_empty() {
-                            output.push_str(&rendered);
-                        }
+                        output.push_str(
+                            &self.render_struct_field(
+                                field,
+                                include_all_fields || !selection_active,
+                            )?,
+                        );
                     }
                 }
                 output.push_str("    }");
@@ -1770,7 +1764,6 @@ impl RenderState<'_, '_> {
 
         let selection_active = self.selection().is_some();
         let expand_children = selection_active && self.selection_expands(&item.id);
-        let force_fields = selection_active && expand_children;
 
         if !self.is_snapshot() {
             let inline_traits = self.collect_inline_derive_traits(&struct_.impls)?;
@@ -1824,10 +1817,7 @@ impl RenderState<'_, '_> {
                     if !self.is_visible(must_get(self.crate_data, field)?) {
                         private_fields = true;
                     }
-                    let rendered = self.render_struct_field(field, force_fields)?;
-                    if !rendered.is_empty() {
-                        output.push_str(&rendered);
-                    }
+                    output.push_str(&self.render_struct_field(field, expand_children)?);
                 }
                 if self.is_snapshot() && private_fields {
                     output.push_str("/* private fields */\n");
