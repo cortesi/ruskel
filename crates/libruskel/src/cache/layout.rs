@@ -16,6 +16,8 @@ use crate::error::{Result, RuskelError};
 pub(super) const MARKER_NAME: &str = "ruskel.cache";
 /// Timestamp file for the last completed maintenance pass.
 pub(super) const MAINTENANCE_STAMP: &str = "maintenance.stamp";
+/// Stored size limit of the cache root, in bytes.
+pub(super) const SIZE_LIMIT: &str = "size-limit";
 /// Timestamp file for toolchain and workspace use.
 pub(super) const LAST_USE: &str = "ruskel.last-use";
 /// Version-1 ownership marker contents.
@@ -190,6 +192,11 @@ impl CacheLayout {
     /// Return the cross-process garbage-collection lock path.
     pub(super) fn gc_lock(&self) -> PathBuf {
         self.root.join("locks/gc.lock")
+    }
+
+    /// Return the stored size-limit path.
+    pub(super) fn limit_path(&self) -> PathBuf {
+        self.root.join(SIZE_LIMIT)
     }
 
     /// Return the completed-maintenance timestamp path.
@@ -433,7 +440,7 @@ fn validate_unmarked_root(root: &Path) -> Result<()> {
         let name = name.to_string_lossy();
         if !matches!(
             name.as_ref(),
-            "CACHEDIR.TAG" | MAINTENANCE_STAMP | "locks" | "trash" | "build"
+            "CACHEDIR.TAG" | MAINTENANCE_STAMP | SIZE_LIMIT | "locks" | "trash" | "build"
         ) {
             return Err(RuskelError::CacheLayout {
                 path: root.to_path_buf(),

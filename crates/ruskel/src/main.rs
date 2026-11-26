@@ -4,6 +4,7 @@ use std::{
     env,
     error::Error,
     io::{self, IsTerminal, Write},
+    num::NonZeroU64,
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
     thread,
@@ -46,6 +47,15 @@ struct Cli {
     /// Report cache usage, entries, and last-use times
     #[arg(long, conflicts_with_all = ["clean_cache", "mcp", "target"])]
     cache_status: bool,
+
+    /// Store the cache size limit, such as 60GB, or `default` for 20GB
+    #[arg(
+        long,
+        value_name = "SIZE",
+        value_parser = parse_cache_limit,
+        conflicts_with_all = ["cache_status", "clean_cache", "mcp", "target"]
+    )]
+    set_cache_limit: Option<CacheLimit>,
 
     /// Select a specific binary target when rendering a package
     #[arg(long, value_name = "NAME")]
@@ -199,6 +209,39 @@ impl Cli {
             frontmatter: !self.no_frontmatter,
         })
     }
+}
+
+/// A cache size limit given on the command line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CacheLimit {
+    /// Remove the stored limit and use the default.
+    Default,
+    /// Store this limit in bytes.
+    Bytes(NonZeroU64),
+}
+
+impl CacheLimit {
+    /// Return the limit to store, or `None` for the default.
+    fn stored(self) -> Option<NonZeroU64> {
+        match self {
+            Self::Default => None,
+            Self::Bytes(bytes) => Some(bytes),
+        }
+    }
+}
+
+/// Parse a human size such as `60GB` or `64GiB`, or the word `default`.
+fn parse_cache_limit(value: &str) -> Result<CacheLimit, String> {
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("default") {
+        return Ok(CacheLimit::Default);
+    }
+    let size = value
+        .parse::<ByteSize>()
+        .map_err(|error| format!("expected a size such as 60GB, or `default`: {error}"))?;
+    NonZeroU64::new(size.as_u64())
+        .map(CacheLimit::Bytes)
+        .ok_or_else(|| "the cache size limit must be larger than zero".to_string())
 }
 
 /// Ensure the nightly toolchain and rust-docs JSON component are present.
@@ -417,6 +460,11 @@ fn main() {
 /// Dispatch cache operations before nightly checks and ordinary commands.
 fn run(cli: &Cli) -> Result<bool, Box<dyn Error>> {
     let ruskel = ruskel_from_cli(cli);
+    if let Some(limit) = cli.set_cache_limit {
+        let bytes = ruskel.set_cache_limit(limit.stored())?;
+        println!("Size limit: {}", format_limit(bytes));
+        return Ok(true);
+    }
     if cli.cache_status {
         let status = ruskel.cache_status()?;
         print_cache_status(&status);
@@ -443,6 +491,7 @@ fn print_cache_status(status: &CacheStatus) {
     println!("Cache root: {}", status.root().display());
     println!("Recognized usage: {}", format_size(status.total_bytes()));
     println!("Trash usage: {}", format_size(status.trash_bytes()));
+    println!("Size limit: {}", format_limit(status.limit_bytes()));
     println!("Soft-budget excess: {}", format_size(status.excess_bytes()));
     println!("Toolchains: {}", status.toolchains().len());
     for toolchain in status.toolchains() {
@@ -497,6 +546,11 @@ fn print_issues(label: &str, issues: &[CacheIssue]) {
     for issue in issues {
         println!("  {}: {}", issue.path().display(), issue.message());
     }
+}
+
+/// Format a size limit in the decimal units that users usually give it in.
+fn format_limit(bytes: u64) -> String {
+    format!("{} ({bytes} bytes)", ByteSize::b(bytes).display().si())
 }
 
 /// Format a byte count with an IEC size suffix.
@@ -693,6 +747,36 @@ mod tests {
                 private_items: true,
             }
         );
+    }
+
+    #[test]
+    fn cache_limit_accepts_human_sizes_and_default() {
+        let bytes = |value: u64| CacheLimit::Bytes(NonZeroU64::new(value).expect("nonzero"));
+        assert_eq!(parse_cache_limit("60GB"), Ok(bytes(60_000_000_000)));
+        assert_eq!(parse_cache_limit("60 gb"), Ok(bytes(60_000_000_000)));
+        assert_eq!(
+            parse_cache_limit("64GiB"),
+            Ok(bytes(64 * 1024 * 1024 * 1024))
+        );
+        assert_eq!(parse_cache_limit("1.5TB"), Ok(bytes(1_500_000_000_000)));
+        assert_eq!(parse_cache_limit("123456"), Ok(bytes(123_456)));
+        assert_eq!(parse_cache_limit("default"), Ok(CacheLimit::Default));
+        assert_eq!(parse_cache_limit("DEFAULT"), Ok(CacheLimit::Default));
+        assert!(parse_cache_limit("0GB").is_err());
+        assert!(parse_cache_limit("lots").is_err());
+        assert!(parse_cache_limit("60 parsecs").is_err());
+        assert!(parse_cache_limit("-1GB").is_err());
+
+        let cli = parse_cli(&["ruskel", "--set-cache-limit", "60GB"]);
+        assert_eq!(cli.set_cache_limit, Some(bytes(60_000_000_000)));
+        assert_eq!(CacheLimit::Default.stored(), None);
+        for conflict in ["--cache-status", "--clean-cache", "--mcp", "./"] {
+            assert!(
+                Cli::try_parse_from(["ruskel", "--set-cache-limit", "60GB", conflict]).is_err(),
+                "{conflict} must conflict with --set-cache-limit"
+            );
+        }
+        assert_eq!(format_limit(60_000_000_000), "60.0 GB (60000000000 bytes)");
     }
 
     #[test]

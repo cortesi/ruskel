@@ -6,6 +6,9 @@
   more than its own defaults. Regenerating existing snapshots can show these
   features. Other `ruskel` commands and the MCP server keep per-package
   features.
+- [feat] Add `ruskel --set-cache-limit SIZE` to store the cache size limit in
+  the cache root, and report the limit in `--cache-status`. The default stays
+  20 GB. Raise it when you keep several worktrees of a large workspace.
 - [change] Replace workspace API snapshots with crate cards and `api/index.md`.
   Resolve public names by item identity, group methods with their types, and
   show workspace edges and exposed crates for API review.

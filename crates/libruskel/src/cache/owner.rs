@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     env,
     fs::File,
+    num::NonZeroU64,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock, Weak},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
+    budget::{self, CacheBudget},
     inventory::{CacheInventory, ToolchainInventory, WORKSPACE_METADATA},
     layout::{self, CacheLayout, LAST_USE, is_identity},
     maintenance::MaintenanceWorker,
@@ -21,8 +23,6 @@ use super::{
 };
 use crate::error::{Result, RuskelError};
 
-/// Default maximum recognized cache usage before maintenance evicts entries.
-pub(super) const HIGH_WATER_BYTES: u64 = 20_000_000_000;
 /// Weak registry that shares cache owners by canonical root.
 static OWNERS: Lazy<Mutex<HashMap<PathBuf, Weak<CacheOwner>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
@@ -144,6 +144,17 @@ impl CacheOwner {
     pub fn status(&self) -> Result<CacheStatus> {
         let _root = self.layout.lock_root_shared()?;
         self.status_unlocked()
+    }
+
+    /// Store the size limit of this cache root, or restore the default, and
+    /// return the limit that now applies.
+    ///
+    /// Every process that shares the root applies the stored limit from its
+    /// next maintenance pass.
+    pub fn set_limit(&self, limit: Option<NonZeroU64>) -> Result<u64> {
+        let _root = self.layout.lock_root_shared()?;
+        budget::write_limit(&self.layout, limit)?;
+        Ok(limit.map_or(budget::DEFAULT_LIMIT_BYTES, NonZeroU64::get))
     }
 
     /// Clean owned build data without waiting for active root leases.
@@ -286,6 +297,8 @@ impl CacheOwner {
     fn status_unlocked(&self) -> Result<CacheStatus> {
         let inventory = CacheInventory::collect(&self.layout)?;
         let mut skipped = inventory.issues.clone();
+        let (budget, budget_issue) = CacheBudget::read(&self.layout);
+        skipped.extend(budget_issue);
         let mut toolchains = Vec::new();
         for toolchain in &inventory.toolchains {
             match self.toolchain_status(toolchain, &mut skipped) {
@@ -305,7 +318,8 @@ impl CacheOwner {
             toolchains,
             trash_bytes,
             skipped,
-            excess_bytes: total_bytes.saturating_sub(HIGH_WATER_BYTES),
+            limit_bytes: budget.limit_bytes,
+            excess_bytes: total_bytes.saturating_sub(budget.limit_bytes),
         })
     }
 
@@ -736,6 +750,53 @@ mod tests {
         assert!(owner.layout.root().join("locks").is_dir());
         assert!(owner.layout.root().join("build").is_dir());
         assert!(owner.layout.root().join("trash").is_dir());
+        Ok(())
+    }
+
+    #[test]
+    fn status_reports_the_stored_limit_and_its_excess() -> Result<()> {
+        let temp = tempdir()?;
+        let owner = owner(&temp.path().join("cache"))?;
+        let toolchain = "8".repeat(64);
+        let workspace = fs::canonicalize(temp.path())?;
+        let lease = owner.begin_build(&toolchain, &workspace, "budget", "0.1.0")?;
+        fs::write(lease.build_dir().join("artifact"), vec![0_u8; 2_000])?;
+        drop(lease);
+
+        let status = owner.status()?;
+        assert_eq!(status.limit_bytes(), budget::DEFAULT_LIMIT_BYTES);
+        assert_eq!(status.excess_bytes(), 0);
+
+        assert_eq!(owner.set_limit(NonZeroU64::new(1_000))?, 1_000);
+        let status = owner.status()?;
+        assert_eq!(status.limit_bytes(), 1_000);
+        assert_eq!(status.excess_bytes(), status.total_bytes() - 1_000);
+
+        let report = owner.clean()?;
+        assert!(report.is_complete());
+        assert_eq!(
+            owner.status()?.limit_bytes(),
+            1_000,
+            "clean keeps the limit"
+        );
+
+        assert_eq!(owner.set_limit(None)?, budget::DEFAULT_LIMIT_BYTES);
+        assert_eq!(owner.status()?.limit_bytes(), budget::DEFAULT_LIMIT_BYTES);
+        Ok(())
+    }
+
+    #[test]
+    fn status_reports_invalid_stored_limit_as_skipped() -> Result<()> {
+        let temp = tempdir()?;
+        let owner = owner(&temp.path().join("cache"))?;
+        let limit_path = owner.layout.limit_path();
+        fs::write(&limit_path, b"sixty\n")?;
+
+        let status = owner.status()?;
+        assert_eq!(status.limit_bytes(), budget::DEFAULT_LIMIT_BYTES);
+        assert!(status.skipped().iter().any(|issue| {
+            issue.path() == limit_path && issue.message().contains("default size limit")
+        }));
         Ok(())
     }
 

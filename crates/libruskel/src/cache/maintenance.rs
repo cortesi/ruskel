@@ -13,9 +13,9 @@ use std::{
 };
 
 use super::{
+    budget::CacheBudget,
     inventory::{CacheInventory, WorkspaceInventory},
     layout::{self, CacheLayout, LAST_USE},
-    owner::HIGH_WATER_BYTES,
     report::CacheIssue,
 };
 use crate::error::{Result, RuskelError};
@@ -32,8 +32,6 @@ const TOOLCHAIN_RETENTION: Duration = Duration::from_secs(60 * 60);
 const WORKSPACE_RETENTION: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 /// Minimum free space before maintenance becomes urgent.
 const LOW_SPACE_BYTES: u64 = 1_000_000_000;
-/// Budget target after high-water eviction starts.
-const EVICTION_TARGET_BYTES: u64 = 15_000_000_000;
 
 /// Thread-safe provider for available filesystem space.
 type SpaceProvider = dyn Fn(&Path) -> io::Result<u64> + Send + Sync;
@@ -51,10 +49,8 @@ struct MaintenanceHooks {
     toolchain_retention: Duration,
     /// Workspace retention.
     workspace_retention: Duration,
-    /// Soft high-water mark.
-    high_water_bytes: u64,
-    /// Usage target after eviction.
-    eviction_target_bytes: u64,
+    /// Fixed budget, or `None` to read the cache root's budget at each pass.
+    budget: Option<CacheBudget>,
     /// Low-space threshold.
     low_space_bytes: u64,
     /// Optional deterministic notification before a synchronous GC wait.
@@ -68,8 +64,7 @@ impl fmt::Debug for MaintenanceHooks {
             .field("routine_interval", &self.routine_interval)
             .field("toolchain_retention", &self.toolchain_retention)
             .field("workspace_retention", &self.workspace_retention)
-            .field("high_water_bytes", &self.high_water_bytes)
-            .field("eviction_target_bytes", &self.eviction_target_bytes)
+            .field("budget", &self.budget)
             .field("low_space_bytes", &self.low_space_bytes)
             .field("has_gc_wait_observer", &self.gc_wait_observer.is_some())
             .finish_non_exhaustive()
@@ -84,8 +79,7 @@ impl Default for MaintenanceHooks {
             routine_interval: ROUTINE_INTERVAL,
             toolchain_retention: TOOLCHAIN_RETENTION,
             workspace_retention: WORKSPACE_RETENTION,
-            high_water_bytes: HIGH_WATER_BYTES,
-            eviction_target_bytes: EVICTION_TARGET_BYTES,
+            budget: None,
             low_space_bytes: LOW_SPACE_BYTES,
             gc_wait_observer: None,
         }
@@ -307,11 +301,20 @@ fn run_pass(
         ran: true,
         ..MaintenanceResult::default()
     };
+    // Read the budget at each pass, so that a change made by any process that
+    // shares this root applies from the next pass.
+    let budget = hooks.budget.unwrap_or_else(|| {
+        let (budget, issue) = CacheBudget::read(layout);
+        if let Some(issue) = issue {
+            push_issue(&mut result, issue);
+        }
+        budget
+    });
     cleanup_trash(layout, &mut result)?;
     collect_old_toolchains(layout, hooks, current_toolchain, now, &mut result)?;
     collect_old_workspaces(layout, hooks, now, &mut result)?;
     let inventory = collect_inventory(layout, &mut result)?;
-    enforce_budget(layout, hooks, now, &mut result, &inventory)?;
+    enforce_budget(layout, budget, now, &mut result, &inventory)?;
     layout::write_timestamp(&layout.maintenance_stamp(), now)?;
     drop(gc_lease);
     Ok(result)
@@ -436,7 +439,7 @@ fn collect_old_workspaces(
 /// Evict oldest valid workspaces until usage reaches the low target.
 fn enforce_budget(
     layout: &CacheLayout,
-    hooks: &MaintenanceHooks,
+    budget: CacheBudget,
     now: u64,
     result: &mut MaintenanceResult,
     inventory: &CacheInventory,
@@ -456,7 +459,7 @@ fn enforce_budget(
         })
         .collect();
     let mut usage = inventory.recognized_usage();
-    if usage <= hooks.high_water_bytes || candidates.len() <= 1 {
+    if usage <= budget.limit_bytes || candidates.len() <= 1 {
         return Ok(());
     }
     candidates.sort_by_key(|(_, last_use)| *last_use);
@@ -466,7 +469,7 @@ fn enforce_budget(
         .map(|(candidate, _)| candidate.path.clone());
 
     for (candidate, _) in candidates {
-        if usage <= hooks.eviction_target_bytes || newest.as_ref() == Some(&candidate.path) {
+        if usage <= budget.target_bytes || newest.as_ref() == Some(&candidate.path) {
             continue;
         }
         let lock_path = layout.workspace_lock(&candidate.identity);
@@ -556,11 +559,11 @@ fn unix_seconds(time: SystemTime) -> Result<u64> {
 mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
-    use std::{fs, sync::Barrier};
+    use std::{fs, num::NonZeroU64, sync::Barrier};
 
     use tempfile::tempdir;
 
-    use super::*;
+    use super::{super::budget, *};
 
     /// Build deterministic hooks for small on-disk fixtures.
     fn hooks(now: u64, high: u64, target: u64) -> MaintenanceHooks {
@@ -570,8 +573,10 @@ mod tests {
             routine_interval: Duration::from_secs(10),
             toolchain_retention: Duration::from_secs(20),
             workspace_retention: Duration::from_secs(30),
-            high_water_bytes: high,
-            eviction_target_bytes: target,
+            budget: Some(CacheBudget {
+                limit_bytes: high,
+                target_bytes: target,
+            }),
             low_space_bytes: 10,
             gc_wait_observer: None,
         }
@@ -679,7 +684,16 @@ mod tests {
         fs::rename(&old_toolchain_path, &saved_toolchain)?;
         symlink(&saved_toolchain, &old_toolchain_path)?;
 
-        enforce_budget(&layout, &hooks(100, 1, 0), 100, &mut result, &inventory)?;
+        enforce_budget(
+            &layout,
+            CacheBudget {
+                limit_bytes: 1,
+                target_bytes: 0,
+            },
+            100,
+            &mut result,
+            &inventory,
+        )?;
 
         assert!(
             layout
@@ -700,6 +714,57 @@ mod tests {
         assert!(result.issues.iter().any(|issue| {
             issue.path() == layout.build_dir().join(&old_toolchain).join(&old_workspace)
                 && issue.message().contains("changed after inventory")
+        }));
+        Ok(())
+    }
+
+    #[test]
+    fn pass_reads_the_stored_budget_of_the_cache_root() -> Result<()> {
+        let temp = tempdir()?;
+        let layout = CacheLayout::initialize(temp.path().join("cache"))?;
+        let toolchain = "e".repeat(64);
+        let oldest = "1".repeat(64);
+        let newest = "2".repeat(64);
+        entry(&layout, &toolchain, &oldest, 80, 4_000);
+        entry(&layout, &toolchain, &newest, 100, 4_000);
+        let mut stored = hooks(100, 0, 0);
+        stored.budget = None;
+
+        // The usage is below the stored limit, so both entries remain.
+        budget::write_limit(&layout, NonZeroU64::new(1_000_000))?;
+        let result = run_pass(&layout, &stored, Some(&toolchain), PassMode::Synchronous)?;
+        assert!(result.issues.is_empty());
+        assert!(layout.build_dir().join(&toolchain).join(&oldest).exists());
+
+        // A lower stored limit applies from the next pass.
+        budget::write_limit(&layout, NonZeroU64::new(5_000))?;
+        let result = run_pass(&layout, &stored, Some(&toolchain), PassMode::Synchronous)?;
+        assert_eq!(result.removed_entries, 1);
+        assert!(!layout.build_dir().join(&toolchain).join(&oldest).exists());
+        assert!(layout.build_dir().join(&toolchain).join(&newest).exists());
+        Ok(())
+    }
+
+    #[test]
+    fn pass_reports_invalid_stored_budget_and_uses_default() -> Result<()> {
+        let temp = tempdir()?;
+        let layout = CacheLayout::initialize(temp.path().join("cache"))?;
+        let toolchain = "e".repeat(64);
+        let oldest = "1".repeat(64);
+        let newest = "2".repeat(64);
+        entry(&layout, &toolchain, &oldest, 80, 4_000);
+        entry(&layout, &toolchain, &newest, 100, 4_000);
+        fs::write(layout.limit_path(), b"lots\n")?;
+        let mut stored = hooks(100, 0, 0);
+        stored.budget = None;
+
+        let result = run_pass(&layout, &stored, Some(&toolchain), PassMode::Synchronous)?;
+
+        assert!(result.ran);
+        assert_eq!(result.removed_entries, 0, "the default limit keeps both");
+        assert!(layout.build_dir().join(&toolchain).join(&oldest).exists());
+        assert!(result.issues.iter().any(|issue| {
+            issue.path() == layout.limit_path() && issue.message().contains("default size limit")
         }));
         Ok(())
     }

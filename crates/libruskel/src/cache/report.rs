@@ -138,7 +138,9 @@ pub struct CacheStatus {
     pub(super) trash_bytes: u64,
     /// Entries that status preserved or could not inspect.
     pub(super) skipped: Vec<CacheIssue>,
-    /// Bytes above the soft high-water mark.
+    /// Size limit that maintenance applies to recognized usage.
+    pub(super) limit_bytes: u64,
+    /// Bytes above the size limit.
     pub(super) excess_bytes: u64,
 }
 
@@ -168,7 +170,15 @@ impl CacheStatus {
         &self.skipped
     }
 
-    /// Return usage above the soft high-water mark.
+    /// Return the size limit above which maintenance evicts old workspace
+    /// entries.
+    ///
+    /// This is the limit stored in the cache root, or the default of 20 GB.
+    pub fn limit_bytes(&self) -> u64 {
+        self.limit_bytes
+    }
+
+    /// Return usage above the size limit.
     pub fn excess_bytes(&self) -> u64 {
         self.excess_bytes
     }

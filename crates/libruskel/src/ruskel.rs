@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{num::NonZeroU64, path::PathBuf};
 
 use rustdoc_types::Crate;
 
@@ -206,6 +206,17 @@ impl Ruskel {
     /// Return a read-only snapshot of the dedicated cache.
     pub fn cache_status(&self) -> Result<CacheStatus> {
         self.cache.owner()?.status()
+    }
+
+    /// Store the size limit of the dedicated cache, or restore the default.
+    ///
+    /// The limit is stored in the cache root, so every process that shares the
+    /// root applies it from its next maintenance pass. Maintenance evicts old
+    /// workspace entries when recognized usage exceeds the limit, until usage
+    /// is at three quarters of the limit. Pass `None` to restore the default of
+    /// 20 GB. Return the limit that now applies, in bytes.
+    pub fn set_cache_limit(&self, limit: Option<NonZeroU64>) -> Result<u64> {
+        self.cache.owner()?.set_limit(limit)
     }
 
     /// Remove cache-owned build data when no request is active.

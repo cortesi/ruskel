@@ -130,6 +130,59 @@ mod tests {
     }
 
     #[test]
+    fn set_cache_limit_is_stored_in_the_cache_root_and_reported() {
+        let temp = tempdir().expect("temporary directory");
+        let root = temp.path().join("cache");
+        let root_arg = root.to_str().expect("UTF-8 path");
+        let mut set = Command::cargo_bin("ruskel").expect("binary should build");
+        set.args(["--set-cache-limit", "60GB", "--cache-dir", root_arg])
+            .env("PATH", "")
+            .assert()
+            .success()
+            .stdout(contains("Size limit: 60.0 GB (60000000000 bytes)"));
+        assert_eq!(
+            fs::read_to_string(root.join("size-limit")).expect("stored limit"),
+            "60000000000\n"
+        );
+
+        // Another process with the same root, and no flag, applies the limit.
+        let mut status = Command::cargo_bin("ruskel").expect("binary should build");
+        status
+            .arg("--cache-status")
+            .env("RUSKEL_CACHE_DIR", &root)
+            .env("PATH", "")
+            .assert()
+            .success()
+            .stdout(contains("Size limit: 60.0 GB (60000000000 bytes)"));
+
+        let mut reset = Command::cargo_bin("ruskel").expect("binary should build");
+        reset
+            .args(["--set-cache-limit", "default", "--cache-dir", root_arg])
+            .env("PATH", "")
+            .assert()
+            .success()
+            .stdout(contains("Size limit: 20.0 GB (20000000000 bytes)"));
+        assert!(!root.join("size-limit").exists());
+
+        fs::write(root.join("size-limit"), "lots\n").expect("invalid limit");
+        let mut invalid = Command::cargo_bin("ruskel").expect("binary should build");
+        invalid
+            .args(["--cache-status", "--cache-dir", root_arg])
+            .env("PATH", "")
+            .assert()
+            .success()
+            .stdout(contains("Size limit: 20.0 GB (20000000000 bytes)"))
+            .stdout(contains("Skipped: 1"))
+            .stdout(contains("maintenance uses the default size limit"));
+
+        let mut zero = Command::cargo_bin("ruskel").expect("binary should build");
+        zero.args(["--set-cache-limit", "0", "--cache-dir", root_arg])
+            .assert()
+            .failure()
+            .stderr(contains("larger than zero"));
+    }
+
+    #[test]
     fn clean_cache_prints_report_and_removes_owned_data_without_nightly() {
         let temp = tempdir().expect("temporary directory");
         let root = temp.path().join("cache");

@@ -27,6 +27,7 @@
 use std::{
     fmt::{Binary, Debug, Display, LowerHex, Octal, UpperHex},
     hash::Hash,
+    num::NonZeroU64,
     ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not, Sub, SubAssign},
     path::{Path, PathBuf},
     time::SystemTime,
@@ -73,8 +74,14 @@ impl CacheIssue {
 pub struct CacheStatus {/* private fields */}
 
 impl CacheStatus {
-    /// Return usage above the soft high-water mark.
+    /// Return usage above the size limit.
     pub fn excess_bytes(&self) -> u64;
+
+    /// Return the size limit above which maintenance evicts old workspace
+    /// entries.
+    ///
+    /// This is the limit stored in the cache root, or the default of 20 GB.
+    pub fn limit_bytes(&self) -> u64;
 
     /// Return the canonical cache root.
     pub fn root(&self) -> &Path;
@@ -372,6 +379,15 @@ impl Ruskel {
         request: &CrateRequest,
         options: &SearchOptions,
     ) -> crate::Result<SearchResponse>;
+
+    /// Store the size limit of the dedicated cache, or restore the default.
+    ///
+    /// The limit is stored in the cache root, so every process that shares the
+    /// root applies it from its next maintenance pass. Maintenance evicts old
+    /// workspace entries when recognized usage exceeds the limit, until usage
+    /// is at three quarters of the limit. Pass `None` to restore the default of
+    /// 20 GB. Return the limit that now applies, in bytes.
+    pub fn set_cache_limit(&self, limit: Option<NonZeroU64>) -> crate::Result<u64>;
 
     /// Enables or disables rendering of auto-implemented traits.
     pub fn with_auto_impls(self, auto_impls: bool) -> Self;
