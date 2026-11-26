@@ -125,7 +125,7 @@ impl CacheOwner {
             package_version,
         )?;
 
-        let now = unix_now()?;
+        let now = layout::unix_seconds(SystemTime::now())?;
         layout::write_timestamp(&toolchain_dir.join(LAST_USE), now)?;
         layout::write_timestamp(&workspace_dir.join(LAST_USE), now)?;
 
@@ -408,7 +408,7 @@ impl BuildLease {
     /// Update the entry timestamps after a successful JSON read.
     pub fn touch_success(&self) -> Result<()> {
         self.owner.layout.validate_owned_path(&self.workspace_dir)?;
-        let now = unix_now()?;
+        let now = layout::unix_seconds(SystemTime::now())?;
         let toolchain_dir = self.owner.layout.build_dir().join(&self.toolchain_identity);
         layout::write_timestamp(&toolchain_dir.join(LAST_USE), now)?;
         layout::write_timestamp(&self.workspace_dir.join(LAST_USE), now)
@@ -460,14 +460,6 @@ fn resolve_root(explicit: Option<&Path>) -> Result<PathBuf> {
                 source,
             })
     }
-}
-
-/// Return current Unix time for cache metadata.
-fn unix_now() -> Result<u64> {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .map_err(|_| RuskelError::Generate("System time is before the Unix epoch".to_string()))
 }
 
 /// Merge one observed package into a workspace entry's display metadata.

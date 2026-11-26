@@ -6,6 +6,7 @@ use std::{
     path::{Component, Path, PathBuf},
     process,
     sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use fs4::{FileExt, TryLockError};
@@ -297,6 +298,13 @@ impl CacheLayout {
         })?;
         self.validate_owned_path(parent)
     }
+}
+
+/// Convert wall-clock time to the Unix seconds of cache metadata.
+pub(super) fn unix_seconds(time: SystemTime) -> Result<u64> {
+    time.duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .map_err(|_| RuskelError::Generate("System time is before the Unix epoch".to_string()))
 }
 
 /// Write a metadata timestamp with an atomic same-directory rename.

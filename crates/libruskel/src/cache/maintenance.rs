@@ -9,7 +9,7 @@ use std::{
         mpsc::{Receiver, SyncSender, TrySendError, sync_channel},
     },
     thread::{self, JoinHandle},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime},
 };
 
 use super::{
@@ -291,7 +291,7 @@ fn run_pass(
         }
     };
 
-    let now = unix_seconds((hooks.now)())?;
+    let now = layout::unix_seconds((hooks.now)())?;
     if matches!(mode, PassMode::Routine) && !routine_due(layout, now, hooks.routine_interval) {
         drop(gc_lease);
         return Ok(MaintenanceResult::default());
@@ -543,18 +543,11 @@ fn remove_candidate(path: &Path, result: &mut MaintenanceResult) {
     }
 }
 
-/// Convert wall-clock time to Unix seconds.
-fn unix_seconds(time: SystemTime) -> Result<u64> {
-    time.duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .map_err(|_| RuskelError::Generate("System time is before the Unix epoch".to_string()))
-}
-
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
-    use std::{fs, num::NonZeroU64, sync::Barrier};
+    use std::{fs, num::NonZeroU64, sync::Barrier, time::UNIX_EPOCH};
 
     use tempfile::tempdir;
 
