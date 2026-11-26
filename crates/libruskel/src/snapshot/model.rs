@@ -45,7 +45,8 @@ impl SnapshotFeatures {
         features.sort();
         features.dedup();
         Ok(Self {
-            default_features: all_features || default_features,
+            // The check above already rejects all features without defaults.
+            default_features,
             all_features,
             features,
         })
