@@ -82,6 +82,16 @@ fn merge_use_site(declaration: &mut Item, use_item: &Item) {
     }
 }
 
+/// Return the impl IDs of a struct, enum, or union.
+fn type_impls(item: &Item) -> Option<&[Id]> {
+    match &item.inner {
+        ItemEnum::Struct(value) => Some(&value.impls),
+        ItemEnum::Enum(value) => Some(&value.impls),
+        ItemEnum::Union(value) => Some(&value.impls),
+        _ => None,
+    }
+}
+
 /// Whether an indexed item belongs to the crate being rendered.
 fn is_local_item(crate_data: &Crate, id: &Id) -> bool {
     let root_crate_id = crate_data
@@ -888,13 +898,7 @@ impl RenderState<'_, '_> {
                     output.push_str("// Sealed.\n");
                 }
             }
-            let impls = match &item.inner {
-                ItemEnum::Struct(value) => Some(value.impls.as_slice()),
-                ItemEnum::Enum(value) => Some(value.impls.as_slice()),
-                ItemEnum::Union(value) => Some(value.impls.as_slice()),
-                _ => None,
-            };
-            if let Some(impls) = impls {
+            if let Some(impls) = type_impls(item) {
                 Self::push_inline_derive_attribute(
                     &mut output,
                     &self.collect_inline_derive_traits(impls)?,
@@ -2047,13 +2051,7 @@ impl RenderState<'_, '_> {
             .into_iter()
             .map(|(_, _, fragment)| fragment)
             .collect::<String>();
-        let auto_impl_ids = match &declaration.inner {
-            ItemEnum::Struct(value) => Some(value.impls.as_slice()),
-            ItemEnum::Enum(value) => Some(value.impls.as_slice()),
-            ItemEnum::Union(value) => Some(value.impls.as_slice()),
-            _ => None,
-        };
-        if let Some(ids) = auto_impl_ids {
+        if let Some(ids) = type_impls(declaration) {
             output.push_str(&self.render_negative_auto_impls(declaration, ids)?);
         }
         if !output.is_empty() && !output.ends_with("\n\n") {
