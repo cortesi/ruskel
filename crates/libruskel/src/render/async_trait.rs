@@ -117,12 +117,12 @@ fn match_expansion<'a>(
         return None;
     };
     let [GenericArg::Type(Type::ResolvedPath(boxed))] =
-        type_arguments(crate_data, pin, &["core::pin::Pin"])?
+        type_arguments(crate_data, pin, "core::pin::Pin")?
     else {
         return None;
     };
     let [GenericArg::Type(Type::DynTrait(dynamic))] =
-        type_arguments(crate_data, boxed, &["alloc::boxed::Box"])?
+        type_arguments(crate_data, boxed, "alloc::boxed::Box")?
     else {
         return None;
     };
@@ -133,11 +133,7 @@ fn match_expansion<'a>(
         return None;
     };
     if !future.generic_params.is_empty()
-        || !matches_path(
-            crate_data,
-            &future.trait_,
-            &["core::future::future::Future"],
-        )
+        || !matches_path(crate_data, &future.trait_, "core::future::future::Future")
     {
         return None;
     }
@@ -160,7 +156,7 @@ fn match_expansion<'a>(
         [send]
             if send.generic_params.is_empty()
                 && send.trait_.args.is_none()
-                && matches_path(crate_data, &send.trait_, &["core::marker::Send"]) =>
+                && matches_path(crate_data, &send.trait_, "core::marker::Send") =>
         {
             AsyncTraitPolicy::Send
         }
@@ -170,12 +166,8 @@ fn match_expansion<'a>(
 }
 
 /// Return positional type arguments only for a recognized path.
-fn type_arguments<'a>(
-    crate_data: &Crate,
-    path: &'a Path,
-    names: &[&str],
-) -> Option<&'a [GenericArg]> {
-    if !matches_path(crate_data, path, names) {
+fn type_arguments<'a>(crate_data: &Crate, path: &'a Path, name: &str) -> Option<&'a [GenericArg]> {
+    if !matches_path(crate_data, path, name) {
         return None;
     }
     let GenericArgs::AngleBracketed { args, constraints } = path.args.as_deref()? else {
@@ -185,11 +177,11 @@ fn type_arguments<'a>(
 }
 
 /// Match a macro expansion path by its definition ID.
-fn matches_path(crate_data: &Crate, path: &Path, names: &[&str]) -> bool {
+fn matches_path(crate_data: &Crate, path: &Path, name: &str) -> bool {
     crate_data
         .paths
         .get(&path.id)
-        .is_some_and(|summary| names.iter().any(|name| summary.path.join("::") == *name))
+        .is_some_and(|summary| summary.path.join("::") == name)
 }
 
 /// Identify the lifetime names reserved by the expansion.
