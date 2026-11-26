@@ -288,23 +288,13 @@ macro_rules! gen_tests {
                 )*
             );
 
+            // Build the shared fixture once per test process.
             static FIXTURE: std::sync::OnceLock<TestFixture> = std::sync::OnceLock::new();
-            static FIXTURE_BUILDS: std::sync::atomic::AtomicUsize =
-                std::sync::atomic::AtomicUsize::new(0);
 
             fn fixture_case(name: &str) -> rustdoc_types::Crate {
-                let fixture = FIXTURE.get_or_init(|| {
-                    let previous =
-                        FIXTURE_BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    assert_eq!(previous, 0, "fixture must build once per test process");
-                    TestFixture::new(FIXTURE_SOURCE)
-                });
-                assert_eq!(
-                    FIXTURE_BUILDS.load(std::sync::atomic::Ordering::Relaxed),
-                    1,
-                    "fixture must build once per test process"
-                );
-                fixture.case(name)
+                FIXTURE
+                    .get_or_init(|| TestFixture::new(FIXTURE_SOURCE))
+                    .case(name)
             }
 
             $(
