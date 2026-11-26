@@ -62,7 +62,7 @@ impl CacheHandle {
 
         let root = resolve_root(self.explicit_root.as_deref())?;
         let initialized = CacheLayout::initialize(root)?;
-        let canonical_root = initialized.canonical_root()?;
+        let canonical_root = initialized.root().to_path_buf();
 
         let mut owners = OWNERS.lock().map_err(|_| {
             RuskelError::Generate("Ruskel cache owner registry is unavailable".to_string())
@@ -162,7 +162,7 @@ impl CacheOwner {
         let Some(_root) = self.layout.try_lock_root()? else {
             let usage_after = self.status()?.total_bytes;
             return Ok(CleanReport {
-                root: self.layout.canonical_root()?,
+                root: self.layout.root().to_path_buf(),
                 removed_entries: 0,
                 removed_bytes: 0,
                 root_busy: true,
@@ -173,7 +173,7 @@ impl CacheOwner {
         };
 
         let mut report = CleanReport {
-            root: self.layout.canonical_root()?,
+            root: self.layout.root().to_path_buf(),
             removed_entries: 0,
             removed_bytes: 0,
             root_busy: false,
@@ -312,7 +312,7 @@ impl CacheOwner {
         }
 
         Ok(CacheStatus {
-            root: self.layout.canonical_root()?,
+            root: self.layout.root().to_path_buf(),
             total_bytes: inventory.recognized_usage(),
             toolchains,
             trash_bytes: inventory.trash_usage(),

@@ -40,7 +40,7 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Validated paths that form one cache layout.
 #[derive(Clone, Debug)]
 pub(super) struct CacheLayout {
-    /// Absolute cache root.
+    /// Canonical cache root, resolved once at initialization.
     root: PathBuf,
 }
 
@@ -101,12 +101,6 @@ impl CacheLayout {
     }
 
     /// Return the canonical cache root.
-    pub(super) fn canonical_root(&self) -> Result<PathBuf> {
-        fs::canonicalize(&self.root)
-            .map_err(|source| cache_io("canonicalize cache root", &self.root, source))
-    }
-
-    /// Return the cache root.
     pub(super) fn root(&self) -> &Path {
         &self.root
     }
@@ -798,7 +792,6 @@ mod tests {
 
         let layout = CacheLayout::initialize(root.clone())?;
         let physical_root = fs::canonicalize(physical_parent.join("cache"))?;
-        assert_eq!(layout.canonical_root()?, physical_root);
         assert_eq!(layout.root(), physical_root);
         assert!(root.join("build").is_dir());
         Ok(())
