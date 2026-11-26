@@ -17,32 +17,20 @@ use tempfile::TempDir;
 fn normalize_whitespace(s: &str) -> String {
     let lines: Vec<&str> = s
         .lines()
-        .map(|line| line.trim_end()) // Remove trailing whitespace
-        .filter(|line| !line.is_empty()) // Remove blank lines
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
         .collect();
 
-    if lines.is_empty() {
-        return String::new();
-    }
-
-    // Find the minimum indentation
+    // Every kept line has a non-blank character after its indentation, so
+    // each line is longer than the minimum indentation.
     let min_indent = lines
         .iter()
-        .filter(|line| !line.trim().is_empty())
         .map(|line| line.len() - line.trim_start().len())
         .min()
         .unwrap_or(0);
-
-    // Dedent all lines by the minimum indentation
     lines
-        .into_iter()
-        .map(|line| {
-            if line.len() > min_indent {
-                &line[min_indent..]
-            } else {
-                line.trim_start()
-            }
-        })
+        .iter()
+        .map(|line| &line[min_indent..])
         .collect::<Vec<&str>>()
         .join("\n")
 }
@@ -231,12 +219,6 @@ pub fn rt_private(source: &str, expected_output: &str) {
 /// Render roundtrip for procedural macro crates.
 pub fn rt_procmacro(source: &str, expected_output: &str) {
     render(&Renderer::default(), source, expected_output, true);
-}
-
-/// Assert that rendering fails with a specific error message.
-pub fn render_err(renderer: &Renderer, source: &str, expected_error: &str) {
-    let crate_data = inspect_crate(source, true, false);
-    render_crate_err(renderer, &crate_data, expected_error);
 }
 
 /// Assert that rendering compiled crate data fails with a specific error
