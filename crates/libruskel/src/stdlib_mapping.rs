@@ -12,7 +12,7 @@ pub const STD_MODULE_MAPPING: &[(&str, &str)] = &[
     ("backtrace", "std"),
     ("borrow", "alloc"),
     ("boxed", "alloc"),
-    ("bstr", "std"),
+    ("byte_str", "std"),
     ("cell", "core"),
     ("char", "core"),
     ("clone", "core"),
