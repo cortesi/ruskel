@@ -48,7 +48,6 @@ libruskel = { version = "0.0.11", path = "crates/libruskel" }
 ruskel-mcp = { version = "0.0.11", path = "crates/mcp" }
 
 anyhow = "1.0.104"
-async-trait = "0.1"
 bitflags = "2.13.1"
 bytesize = "2.7.0"
 cargo = "0.99.0"
