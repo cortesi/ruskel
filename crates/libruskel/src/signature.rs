@@ -4,9 +4,9 @@ use rustdoc_types::{Crate, Item, ItemEnum, MacroKind, Variant, VariantKind};
 
 use crate::{
     crateutils::{
-        render_associated_type, render_function_args, render_function_qualifiers,
-        render_generic_bounds, render_generics, render_identifier, render_name, render_return_type,
-        render_type, render_vis, render_where_clause,
+        render_associated_type, render_bounds_suffix, render_function_args,
+        render_function_qualifiers, render_generic_bounds, render_generics, render_identifier,
+        render_name, render_return_type, render_type, render_vis, render_where_clause,
     },
     search::SearchItemKind,
 };
@@ -62,13 +62,7 @@ pub fn item_signature(crate_data: &Crate, item: &Item, kind: SearchItemKind) -> 
             signature.push_str("trait ");
             signature.push_str(&render_name(item));
             signature.push_str(&render_generics(&trait_.generics));
-            if !trait_.bounds.is_empty() {
-                let bounds = render_generic_bounds(&trait_.bounds);
-                if !bounds.is_empty() {
-                    signature.push_str(": ");
-                    signature.push_str(&bounds);
-                }
-            }
+            signature.push_str(&render_bounds_suffix(&trait_.bounds));
             signature.push_str(&render_where_clause(&trait_.generics));
             Some(signature.trim().to_string())
         }

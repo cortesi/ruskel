@@ -280,16 +280,7 @@ pub fn render_generic_param_def(param: &GenericParamDef) -> Option<String> {
             if *is_synthetic {
                 None
             } else {
-                let bounds = if bounds.is_empty() {
-                    String::new()
-                } else {
-                    let b = render_generic_bounds(bounds);
-                    if b.is_empty() {
-                        String::new()
-                    } else {
-                        format!(": {b}")
-                    }
-                };
+                let bounds = render_bounds_suffix(bounds);
                 let default = default
                     .as_ref()
                     .map(|ty| format!(" = {}", render_type(ty)))
@@ -618,18 +609,21 @@ pub fn render_generic_bounds(bounds: &[GenericBound]) -> String {
     parts.join(" + ")
 }
 
+/// Render bounds as a `: A + B` suffix, or nothing when no bound renders.
+pub fn render_bounds_suffix(bounds: &[GenericBound]) -> String {
+    let rendered = render_generic_bounds(bounds);
+    if rendered.is_empty() {
+        String::new()
+    } else {
+        format!(": {rendered}")
+    }
+}
+
 /// Render an associated type constraint with equality or bound semantics.
 fn render_type_constraint(constraint: &AssocItemConstraint) -> String {
     let binding_kind = match &constraint.binding {
         AssocItemConstraintKind::Equality(term) => format!(" = {}", render_term(term)),
-        AssocItemConstraintKind::Constraint(bounds) => {
-            let b = render_generic_bounds(bounds);
-            if b.is_empty() {
-                String::new()
-            } else {
-                format!(": {b}")
-            }
-        }
+        AssocItemConstraintKind::Constraint(bounds) => render_bounds_suffix(bounds),
     };
     format!("{}{binding_kind}", render_identifier(&constraint.name))
 }
@@ -707,12 +701,7 @@ pub fn render_associated_type(item: &Item) -> String {
     );
 
     let mut signature = format!("type {}{}", render_name(item), render_generics(generics));
-    let bounds_str = if !bounds.is_empty() {
-        format!(": {}", render_generic_bounds(bounds))
-    } else {
-        String::new()
-    };
-    signature.push_str(&bounds_str);
+    signature.push_str(&render_bounds_suffix(bounds));
     if let Some(default) = default {
         signature.push_str(" = ");
         signature.push_str(&render_type(default));
