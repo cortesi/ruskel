@@ -211,90 +211,65 @@ fn select_package_target(
         None => bin_override,
     };
 
-    if let Some(bin_name) = effective_bin_override {
-        if bin_names.contains(&bin_name) {
+    let bin_name = match effective_bin_override {
+        Some(bin_name) if bin_names.contains(&bin_name) => bin_name,
+        Some(bin_name) => {
+            let available = if bin_names.is_empty() {
+                "no binary targets found".to_string()
+            } else {
+                format!("available: {}", bin_names.join(", "))
+            };
+            return Err(RuskelError::Generate(format!(
+                "error: binary target '{bin_name}' not found in package ({available})"
+            )));
+        }
+        None if has_lib => {
+            let library = package.library().expect("package with library target");
             return Ok(PackageTargetSelection {
-                package_target: PackageTarget::Bin(bin_name.to_string()),
-                bin_target: Some(BinaryTarget {
-                    name: bin_name.to_string(),
-                    is_bin_only: !has_lib,
-                }),
+                package_target: PackageTarget::Lib,
+                bin_target: None,
                 workspace_root,
                 package_name,
                 package_version,
-                target_name: bin_name.to_string(),
-                target_for_host: false,
+                target_name: library.name().to_string(),
+                target_for_host: library.proc_macro(),
             });
         }
+        None => {
+            let default_run = package
+                .manifest()
+                .default_run()
+                .filter(|name| bin_names.contains(name));
+            match (default_run, bin_names.as_slice()) {
+                (Some(default_run), _) => default_run,
+                (None, []) => {
+                    return Err(RuskelError::Generate(
+                        "error: no library targets found in package".to_string(),
+                    ));
+                }
+                (None, [name]) => name,
+                (None, _) => {
+                    return Err(RuskelError::Generate(format!(
+                        "error: multiple binary targets found in package ({})",
+                        bin_names.join(", ")
+                    )));
+                }
+            }
+        }
+    };
 
-        let available = if bin_names.is_empty() {
-            "no binary targets found".to_string()
-        } else {
-            format!("available: {}", bin_names.join(", "))
-        };
-
-        return Err(RuskelError::Generate(format!(
-            "error: binary target '{bin_name}' not found in package ({available})"
-        )));
-    }
-
-    if has_lib {
-        let library = package.library().expect("package with library target");
-        let target_name = library.name().to_string();
-        return Ok(PackageTargetSelection {
-            package_target: PackageTarget::Lib,
-            bin_target: None,
-            workspace_root,
-            package_name,
-            package_version,
-            target_name,
-            target_for_host: library.proc_macro(),
-        });
-    }
-
-    if bin_names.is_empty() {
-        return Err(RuskelError::Generate(
-            "error: no library targets found in package".to_string(),
-        ));
-    }
-
-    if let Some(default_run) = package.manifest().default_run()
-        && bin_names.contains(&default_run)
-    {
-        return Ok(PackageTargetSelection {
-            package_target: PackageTarget::Bin(default_run.to_string()),
-            bin_target: Some(BinaryTarget {
-                name: default_run.to_string(),
-                is_bin_only: true,
-            }),
-            workspace_root,
-            package_name,
-            package_version,
-            target_name: default_run.to_string(),
-            target_for_host: false,
-        });
-    }
-
-    if bin_names.len() == 1 {
-        let name = bin_names[0];
-        return Ok(PackageTargetSelection {
-            package_target: PackageTarget::Bin(name.to_string()),
-            bin_target: Some(BinaryTarget {
-                name: name.to_string(),
-                is_bin_only: true,
-            }),
-            workspace_root,
-            package_name,
-            package_version,
-            target_name: name.to_string(),
-            target_for_host: false,
-        });
-    }
-
-    Err(RuskelError::Generate(format!(
-        "error: multiple binary targets found in package ({})",
-        bin_names.join(", ")
-    )))
+    Ok(PackageTargetSelection {
+        package_target: PackageTarget::Bin(bin_name.to_string()),
+        bin_target: Some(BinaryTarget {
+            name: bin_name.to_string(),
+            is_bin_only: !has_lib,
+        }),
+        workspace_root,
+        package_name,
+        package_version,
+        target_name: bin_name.to_string(),
+        target_for_host: false,
+    })
 }
 
 /// Metadata describing a selected binary target.
@@ -1143,6 +1118,53 @@ edition = "2024"
             PackageTarget::Bin(ref name) if name == "bin-only"
         ));
         assert!(selected.bin_target.expect("binary metadata").is_bin_only);
+
+        Ok(())
+    }
+
+    #[test]
+    fn package_target_selection_uses_default_run_among_several_binaries() -> Result<()> {
+        let package = tempdir()?;
+        fs::create_dir_all(package.path().join("src"))?;
+        fs::write(package.path().join("src/first.rs"), "fn main() {}\n")?;
+        fs::write(package.path().join("src/second.rs"), "fn main() {}\n")?;
+        let manifest_with = |default_run: &str| {
+            format!(
+                r#"[package]
+name = "several-bins"
+version = "0.1.0"
+edition = "2024"
+{default_run}
+
+[[bin]]
+name = "first"
+path = "src/first.rs"
+
+[[bin]]
+name = "second"
+path = "src/second.rs"
+"#
+            )
+        };
+        let manifest = package.path().join("Cargo.toml");
+
+        fs::write(&manifest, manifest_with("default-run = \"second\""))?;
+        let selected = select_package_target(&manifest, true, None, None)?;
+        assert!(matches!(
+            selected.package_target,
+            PackageTarget::Bin(ref name) if name == "second"
+        ));
+        assert!(selected.bin_target.expect("binary metadata").is_bin_only);
+
+        fs::write(&manifest, manifest_with(""))?;
+        let error = select_package_target(&manifest, true, None, None)
+            .expect_err("several binaries without default-run are ambiguous");
+        assert!(
+            error
+                .to_string()
+                .contains("multiple binary targets found in package (first, second)"),
+            "{error}"
+        );
 
         Ok(())
     }
