@@ -201,7 +201,8 @@ impl PublicPathIndex {
                         continue;
                     };
                     if import.is_glob {
-                        self.walk_glob(crate_data, target_id, prefix, active);
+                        // A glob exports the target's children at this prefix.
+                        self.walk_children(crate_data, target_id, prefix, active);
                     } else {
                         self.walk_item(
                             crate_data,
@@ -219,17 +220,6 @@ impl PublicPathIndex {
             }
         }
         active.remove(&module_id);
-    }
-
-    /// Expand a public glob at its exported prefix.
-    fn walk_glob(
-        &mut self,
-        crate_data: &Crate,
-        module_id: Id,
-        prefix: &str,
-        active: &mut BTreeSet<Id>,
-    ) {
-        self.walk_children(crate_data, module_id, prefix, active);
     }
 
     /// Record one public occurrence and descend if it is a module.

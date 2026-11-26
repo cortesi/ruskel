@@ -90,15 +90,6 @@ pub fn render_name(item: &Item) -> String {
         .map_or_else(|| "?".to_string(), render_identifier)
 }
 
-/// Render a rustdoc-provided expression into valid Rust source.
-///
-/// rustdoc sometimes emits associated-item paths with generic arguments as
-/// `Type<T>::ASSOC`, which is not valid in expression position. This helper
-/// normalizes those paths to `Type::<T>::ASSOC`.
-pub fn render_expression(expr: &str) -> String {
-    fix_missing_turbofish(expr)
-}
-
 /// Return whether `c` can appear in a Rust identifier continuation position.
 fn is_ident_continue(c: char) -> bool {
     c == '_' || c.is_alphanumeric()
@@ -181,8 +172,12 @@ fn should_insert_turbofish(chars: &[char], angle_start: usize, angle_end: usize)
     next + 1 < chars.len() && chars[next] == ':' && chars[next + 1] == ':'
 }
 
-/// Normalize invalid rustdoc expression paths such as `Type<T>::ASSOC`.
-fn fix_missing_turbofish(expr: &str) -> String {
+/// Render a rustdoc-provided expression into valid Rust source.
+///
+/// rustdoc sometimes emits associated-item paths with generic arguments as
+/// `Type<T>::ASSOC`, which is not valid in expression position. This helper
+/// normalizes those paths to `Type::<T>::ASSOC`.
+pub fn render_expression(expr: &str) -> String {
     if !expr.contains('<') || !expr.contains(">::") {
         return expr.to_string();
     }

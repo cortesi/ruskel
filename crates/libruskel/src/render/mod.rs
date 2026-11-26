@@ -1008,7 +1008,7 @@ impl RenderState<'_, '_> {
             ItemEnum::Trait(_) => self.render_trait(item)?,
             ItemEnum::TraitAlias(_) => self.render_trait_alias(item)?,
             ItemEnum::Use(_) => self.render_use(path_prefix, item)?,
-            ItemEnum::Function(_) => self.render_function(item, false)?,
+            ItemEnum::Function(_) => self.render_function(item, false, None)?,
             ItemEnum::Constant { .. } => self.render_constant(item)?,
             ItemEnum::Static(_) => self.render_static(item)?,
             ItemEnum::TypeAlias(_) => self.render_type_alias(item)?,
@@ -1511,7 +1511,7 @@ impl RenderState<'_, '_> {
         }
 
         let rendered = match &item.inner {
-            ItemEnum::Function(_) => self.render_function_with_policy(item, false, async_policy)?,
+            ItemEnum::Function(_) => self.render_function(item, false, async_policy)?,
             ItemEnum::Constant { .. } => self.render_constant(item)?,
             ItemEnum::AssocConst { .. } => self.render_associated_const(item, is_trait_impl)?,
             ItemEnum::AssocType { .. } => {
@@ -1763,7 +1763,7 @@ impl RenderState<'_, '_> {
             return Ok(String::new());
         }
         let rendered = match &item.inner {
-            ItemEnum::Function(_) => self.render_function_with_policy(item, true, async_policy)?,
+            ItemEnum::Function(_) => self.render_function(item, true, async_policy)?,
             ItemEnum::AssocConst { .. } => self.render_associated_const(item, true)?,
             ItemEnum::AssocType { .. } => format!(
                 "{}{};\n",
@@ -2252,12 +2252,10 @@ impl RenderState<'_, '_> {
     }
 
     /// Render a function or method signature.
-    fn render_function(&self, item: &Item, is_trait_method: bool) -> Result<String> {
-        self.render_function_with_policy(item, is_trait_method, None)
-    }
-
-    /// Render a method after container-wide async expansion validation.
-    fn render_function_with_policy(
+    ///
+    /// A method of a trait or impl passes the async policy that validation of
+    /// its whole container produced.
+    fn render_function(
         &self,
         item: &Item,
         is_trait_method: bool,
