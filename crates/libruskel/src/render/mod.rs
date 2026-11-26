@@ -13,7 +13,7 @@ use rust_format::{Config, Formatter, RustFmt};
 use rustdoc_types::{
     AssocItemConstraint, AssocItemConstraintKind, Crate, FunctionPointer, FunctionSignature,
     GenericArg, GenericArgs, GenericBound, Id, Impl, Item, ItemEnum, MacroKind, Path, PolyTrait,
-    StructKind, Term, TraitBoundModifier, Type, VariantKind, Visibility,
+    StructKind, Term, Type, VariantKind, Visibility,
 };
 
 #[cfg(test)]
@@ -493,20 +493,12 @@ fn impl_generic_bound_key(bound: &GenericBound) -> String {
             generic_params,
             modifier,
         } => {
-            let modifier = match modifier {
-                TraitBoundModifier::None => "",
-                TraitBoundModifier::Maybe => "?",
-                TraitBoundModifier::MaybeConst => "~const",
-            };
-            let poly_trait = PolyTrait {
-                trait_: trait_.clone(),
-                generic_params: generic_params.clone(),
-            };
-            match modifier {
-                "" => impl_poly_trait_key(&poly_trait),
-                "~const" => format!("{modifier} {}", impl_poly_trait_key(&poly_trait)),
-                _ => format!("{modifier}{}", impl_poly_trait_key(&poly_trait)),
-            }
+            format!(
+                "{}{}{}",
+                render_bound_modifier(modifier),
+                render_for_binder(generic_params),
+                impl_path_key(trait_)
+            )
         }
         GenericBound::Outlives(lifetime) => lifetime.clone(),
     }
@@ -514,36 +506,19 @@ fn impl_generic_bound_key(bound: &GenericBound) -> String {
 
 /// Render a normalized poly trait key.
 fn impl_poly_trait_key(poly_trait: &PolyTrait) -> String {
-    let generic_params = if poly_trait.generic_params.is_empty() {
-        String::new()
-    } else {
-        let params = poly_trait
-            .generic_params
-            .iter()
-            .filter_map(render_generic_param_def)
-            .collect::<Vec<_>>();
-
-        if params.is_empty() {
-            String::new()
-        } else {
-            format!("for<{}> ", params.join(", "))
-        }
-    };
-
-    format!("{generic_params}{}", impl_path_key(&poly_trait.trait_))
+    format!(
+        "{}{}",
+        render_for_binder(&poly_trait.generic_params),
+        impl_path_key(&poly_trait.trait_)
+    )
 }
 
 /// Render a normalized function pointer key.
 fn impl_function_pointer_key(f: &FunctionPointer) -> String {
-    let generics = render_generic_params(&f.generic_params);
     let qualifiers = render_function_qualifiers(&f.header);
     let args = impl_function_args_key(&f.sig);
     let return_type = impl_return_type_key(&f.sig);
-    let prefix = if generics.is_empty() {
-        String::new()
-    } else {
-        format!("for{generics} ")
-    };
+    let prefix = render_for_binder(&f.generic_params);
     let prefix = if qualifiers.is_empty() {
         prefix
     } else {

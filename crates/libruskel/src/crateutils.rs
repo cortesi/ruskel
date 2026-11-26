@@ -208,6 +208,17 @@ pub fn render_generics(generics: &Generics) -> String {
     render_generic_params(&generics.params)
 }
 
+/// Render a higher-ranked `for<...> ` binder, or nothing when no parameter
+/// renders.
+pub fn render_for_binder(params: &[GenericParamDef]) -> String {
+    let generics = render_generic_params(params);
+    if generics.is_empty() {
+        generics
+    } else {
+        format!("for{generics} ")
+    }
+}
+
 /// Render a generic parameter list.
 pub fn render_generic_params(params: &[GenericParamDef]) -> String {
     let params: Vec<String> = params.iter().filter_map(render_generic_param_def).collect();
@@ -221,35 +232,19 @@ pub fn render_generic_params(params: &[GenericParamDef]) -> String {
 
 /// Render an ABI qualifier, omitting Rust's default ABI.
 pub fn render_abi(abi: &Abi) -> String {
-    match abi {
-        Abi::Rust => String::new(),
-        Abi::C { unwind } => format!("extern \"C{}\"", if *unwind { "-unwind" } else { "" }),
-        Abi::Cdecl { unwind } => {
-            format!("extern \"cdecl{}\"", if *unwind { "-unwind" } else { "" })
-        }
-        Abi::Stdcall { unwind } => {
-            format!("extern \"stdcall{}\"", if *unwind { "-unwind" } else { "" })
-        }
-        Abi::Fastcall { unwind } => {
-            format!(
-                "extern \"fastcall{}\"",
-                if *unwind { "-unwind" } else { "" }
-            )
-        }
-        Abi::Aapcs { unwind } => {
-            format!("extern \"aapcs{}\"", if *unwind { "-unwind" } else { "" })
-        }
-        Abi::Win64 { unwind } => {
-            format!("extern \"win64{}\"", if *unwind { "-unwind" } else { "" })
-        }
-        Abi::SysV64 { unwind } => {
-            format!("extern \"sysv64{}\"", if *unwind { "-unwind" } else { "" })
-        }
-        Abi::System { unwind } => {
-            format!("extern \"system{}\"", if *unwind { "-unwind" } else { "" })
-        }
-        Abi::Other(name) => format!("extern {name:?}"),
-    }
+    let (name, unwind) = match abi {
+        Abi::Rust => return String::new(),
+        Abi::Other(name) => return format!("extern {name:?}"),
+        Abi::C { unwind } => ("C", unwind),
+        Abi::Cdecl { unwind } => ("cdecl", unwind),
+        Abi::Stdcall { unwind } => ("stdcall", unwind),
+        Abi::Fastcall { unwind } => ("fastcall", unwind),
+        Abi::Aapcs { unwind } => ("aapcs", unwind),
+        Abi::Win64 { unwind } => ("win64", unwind),
+        Abi::SysV64 { unwind } => ("sysv64", unwind),
+        Abi::System { unwind } => ("system", unwind),
+    };
+    format!("extern \"{name}{}\"", if *unwind { "-unwind" } else { "" })
 }
 
 /// Render function qualifiers in Rust's source order.
@@ -336,20 +331,12 @@ pub fn render_generic_bound(bound: &GenericBound) -> String {
             generic_params,
             modifier,
         } => {
-            let modifier = match modifier {
-                TraitBoundModifier::None => "",
-                TraitBoundModifier::Maybe => "?",
-                TraitBoundModifier::MaybeConst => "~const",
-            };
-            let poly_trait = PolyTrait {
-                trait_: trait_.clone(),
-                generic_params: generic_params.clone(),
-            };
-            match modifier {
-                "" => render_poly_trait(&poly_trait),
-                "~const" => format!("{modifier} {}", render_poly_trait(&poly_trait)),
-                _ => format!("{modifier}{}", render_poly_trait(&poly_trait)),
-            }
+            format!(
+                "{}{}{}",
+                render_bound_modifier(modifier),
+                render_for_binder(generic_params),
+                render_path(trait_)
+            )
         }
         GenericBound::Outlives(lifetime) => lifetime.clone(),
     }
@@ -463,25 +450,22 @@ pub fn render_type(ty: &Type) -> String {
     render_type_inner(ty, false)
 }
 
+/// Render a trait bound modifier, including its trailing space when needed.
+pub fn render_bound_modifier(modifier: &TraitBoundModifier) -> &'static str {
+    match modifier {
+        TraitBoundModifier::None => "",
+        TraitBoundModifier::Maybe => "?",
+        TraitBoundModifier::MaybeConst => "~const ",
+    }
+}
+
 /// Render a `PolyTrait` including any generic parameters.
 pub fn render_poly_trait(poly_trait: &PolyTrait) -> String {
-    let generic_params = if poly_trait.generic_params.is_empty() {
-        String::new()
-    } else {
-        let params = poly_trait
-            .generic_params
-            .iter()
-            .filter_map(render_generic_param_def)
-            .collect::<Vec<_>>();
-
-        if params.is_empty() {
-            String::new()
-        } else {
-            format!("for<{}> ", params.join(", "))
-        }
-    };
-
-    format!("{generic_params}{}", render_path(&poly_trait.trait_))
+    format!(
+        "{}{}",
+        render_for_binder(&poly_trait.generic_params),
+        render_path(&poly_trait.trait_)
+    )
 }
 
 /// Render a type or module path into Rust source form.
@@ -497,13 +481,7 @@ pub fn render_path(path: &Path) -> String {
 
 /// Render a function pointer signature.
 fn render_function_pointer(f: &FunctionPointer) -> String {
-    let mut signature = String::new();
-    let generics = render_generic_params(&f.generic_params);
-    if !generics.is_empty() {
-        signature.push_str("for");
-        signature.push_str(&generics);
-        signature.push(' ');
-    }
+    let mut signature = render_for_binder(&f.generic_params);
     let qualifiers = render_function_qualifiers(&f.header);
     if !qualifiers.is_empty() {
         signature.push_str(&qualifiers);
@@ -699,20 +677,7 @@ pub fn render_where_predicate(pred: &WherePredicate) -> Option<String> {
                     return None;
                 }
 
-            let hrtb = if !generic_params.is_empty() {
-                let params = generic_params
-                    .iter()
-                    .filter_map(render_generic_param_def)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                if params.is_empty() {
-                    String::new()
-                } else {
-                    format!("for<{params}> ")
-                }
-            } else {
-                String::new()
-            };
+            let hrtb = render_for_binder(generic_params);
 
             let bounds_str = render_generic_bounds(bounds);
             if bounds_str.is_empty() {
