@@ -351,7 +351,7 @@ impl Ruskel {
     /// - serde
     /// - rustdoc-types
     /// - serde::Deserialize
-    /// - serde@1.0
+    /// - serde@1.0.0
     /// - rustdoc-types::Crate
     /// - rustdoc_types::Crate
     pub fn new() -> Self;
@@ -830,7 +830,8 @@ impl SnapshotChange {
     /// Return the comparison result.
     pub fn kind(&self) -> SnapshotChangeKind;
 
-    /// Return the path relative to the snapshot parent.
+    /// Return the entry name inside the snapshot directory, or for an
+    /// interrupted swap, the name of the backup directory beside it.
     pub fn path(&self) -> &Path;
 }
 

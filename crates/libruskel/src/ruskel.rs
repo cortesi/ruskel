@@ -149,7 +149,7 @@ impl Ruskel {
     /// - serde
     /// - rustdoc-types
     /// - serde::Deserialize
-    /// - serde@1.0
+    /// - serde@1.0.0
     /// - rustdoc-types::Crate
     /// - rustdoc_types::Crate
     pub fn new() -> Self {
