@@ -210,8 +210,9 @@ impl CacheOwner {
                 ));
                 continue;
             }
-            let label = format!("{}.{}", toolchain.identity, toolchain.identity);
-            match layout::move_to_trash(self.layout.root(), &toolchain.path, &label)
+            match self
+                .layout
+                .move_to_trash(&toolchain.path, &toolchain.identity, &toolchain.identity)
                 .and_then(|trash| layout::remove_no_follow(&trash))
             {
                 Ok(()) => {
@@ -289,8 +290,9 @@ impl CacheOwner {
         else {
             return Ok(None);
         };
-        let label = format!("{toolchain_identity}.{workspace_identity}");
-        layout::move_to_trash(self.layout.root(), &path, &label).map(Some)
+        self.layout
+            .move_to_trash(&path, toolchain_identity, &workspace_identity)
+            .map(Some)
     }
 
     /// Collect status when the caller already holds the required root lease.
@@ -419,8 +421,11 @@ impl BuildLease {
     /// Move the workspace entry to owned trash while its leases are held.
     pub fn move_to_trash(&self) -> Result<PathBuf> {
         self.owner.layout.validate_owned_path(&self.workspace_dir)?;
-        let label = format!("{}.{}", self.toolchain_identity, self.workspace_identity);
-        layout::move_to_trash(self.owner.layout.root(), &self.workspace_dir, &label)
+        self.owner.layout.move_to_trash(
+            &self.workspace_dir,
+            &self.toolchain_identity,
+            &self.workspace_identity,
+        )
     }
 }
 

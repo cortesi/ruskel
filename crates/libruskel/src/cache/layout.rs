@@ -175,6 +175,29 @@ impl CacheLayout {
         self.root.join("trash")
     }
 
+    /// Rename a recognized build entry into trash under a name that
+    /// `is_trash_name` accepts.
+    ///
+    /// A toolchain entry passes its own identity as both identities.
+    pub(super) fn move_to_trash(
+        &self,
+        path: &Path,
+        toolchain_identity: &str,
+        entry_identity: &str,
+    ) -> Result<PathBuf> {
+        let trash = self.trash_dir();
+        validate_owned_directory(&self.root, &trash)?;
+        validate_owned_directory(&self.root, path)?;
+        let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let destination = trash.join(format!(
+            "{toolchain_identity}.{entry_identity}.{}.{counter}",
+            process::id()
+        ));
+        fs::rename(path, &destination)
+            .map_err(|source| cache_io("move cache entry to trash", path, source))?;
+        Ok(destination)
+    }
+
     /// Return the toolchain lock path for an identity.
     pub(super) fn toolchain_lock(&self, identity: &str) -> PathBuf {
         self.root
@@ -362,18 +385,6 @@ pub(super) fn path_size(path: &Path) -> Result<u64> {
         total = total.saturating_add(path_size(&entry.path())?);
     }
     Ok(total)
-}
-
-/// Rename a recognized cache entry into trash.
-pub(super) fn move_to_trash(root: &Path, path: &Path, label: &str) -> Result<PathBuf> {
-    let trash = root.join("trash");
-    validate_owned_directory(root, &trash)?;
-    validate_owned_directory(root, path)?;
-    let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let destination = trash.join(format!("{label}.{}.{}", process::id(), counter));
-    fs::rename(path, &destination)
-        .map_err(|source| cache_io("move cache entry to trash", path, source))?;
-    Ok(destination)
 }
 
 /// Remove a tree without following symbolic links.

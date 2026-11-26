@@ -380,8 +380,7 @@ fn collect_old_toolchains(
             drop(lease);
             continue;
         }
-        let label = format!("{}.{}", toolchain.identity, toolchain.identity);
-        match layout::move_to_trash(layout.root(), &toolchain.path, &label) {
+        match layout.move_to_trash(&toolchain.path, &toolchain.identity, &toolchain.identity) {
             Ok(trash) => remove_candidate(&trash, result),
             Err(error) => push_issue(result, CacheIssue::new(toolchain.path, error.to_string())),
         }
@@ -423,8 +422,7 @@ fn collect_old_workspaces(
                 drop(lease);
                 continue;
             }
-            let label = format!("{}.{}", workspace.toolchain, workspace.identity);
-            match layout::move_to_trash(layout.root(), &workspace.path, &label) {
+            match layout.move_to_trash(&workspace.path, &workspace.toolchain, &workspace.identity) {
                 Ok(trash) => remove_candidate(&trash, result),
                 Err(error) => {
                     push_issue(result, CacheIssue::new(workspace.path, error.to_string()))
@@ -484,8 +482,7 @@ fn enforce_budget(
             drop(lease);
             continue;
         }
-        let label = format!("{}.{}", candidate.toolchain, candidate.identity);
-        match layout::move_to_trash(layout.root(), &candidate.path, &label) {
+        match layout.move_to_trash(&candidate.path, &candidate.toolchain, &candidate.identity) {
             Ok(trash) => {
                 remove_candidate(&trash, result);
                 usage = usage.saturating_sub(candidate.size_bytes.unwrap_or(0));
