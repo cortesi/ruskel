@@ -95,13 +95,15 @@ impl RenderSelection {
         render_auto_impls: bool,
         render_blanket_impls: bool,
     ) -> Result<Self> {
+        let components: Vec<String> = filter.split("::").map(ToOwned::to_owned).collect();
         FilterIndex::build(
             crate_data,
+            Some(&components),
             render_private_items,
             render_auto_impls,
             render_blanket_impls,
         )
-        .select(filter)
+        .select(filter, &components)
     }
 
     /// Restrict this selection to occurrences admitted by another selection.
@@ -267,14 +269,19 @@ struct FilterIndex {
 
 impl FilterIndex {
     /// Build the render path index for one crate.
+    ///
+    /// With a scope, the index holds only the paths that are ancestors or
+    /// descendants of the scope path, or the scope path itself.
     fn build(
         crate_data: &Crate,
+        scope: Option<&[String]>,
         render_private_items: bool,
         render_auto_impls: bool,
         render_blanket_impls: bool,
     ) -> Self {
         let mut builder = FilterIndexBuilder {
             crate_data,
+            scope,
             render_private_items,
             render_auto_impls,
             render_blanket_impls,
@@ -290,8 +297,7 @@ impl FilterIndex {
 
     /// Select one exact path and all compatible ancestor and descendant
     /// occurrences.
-    fn select(self, filter: &str) -> Result<RenderSelection> {
-        let components: Vec<String> = filter.split("::").map(ToOwned::to_owned).collect();
+    fn select(self, filter: &str, components: &[String]) -> Result<RenderSelection> {
         if components.is_empty() || !self.records.iter().any(|record| record.path == components) {
             return Err(RuskelError::FilterNotMatched(filter.to_string()));
         }
@@ -305,7 +311,7 @@ impl FilterIndex {
         for record in &self.records {
             let is_match = record.path == components;
             let is_ancestor = components.starts_with(&record.path);
-            let is_descendant = record.path.starts_with(&components);
+            let is_descendant = record.path.starts_with(components);
             if !(is_match || is_ancestor || is_descendant) {
                 continue;
             }
@@ -340,6 +346,8 @@ impl FilterIndex {
 struct FilterIndexBuilder<'a> {
     /// Rustdoc document being indexed.
     crate_data: &'a Crate,
+    /// Path whose ancestors and descendants are collected, or `None` for all.
+    scope: Option<&'a [String]>,
     /// Whether glob expansion may include private children.
     render_private_items: bool,
     /// Whether synthetic impls are renderable.
@@ -355,6 +363,16 @@ struct FilterIndexBuilder<'a> {
 }
 
 impl FilterIndexBuilder<'_> {
+    /// Whether paths below `prefix` can relate to the scope path.
+    ///
+    /// Every path below `prefix` extends it, so an unrelated prefix has no
+    /// related descendants. Pruning it keeps a re-export graph such as that of
+    /// `std` from expanding into paths that the scope cannot use.
+    fn in_scope(&self, prefix: &[String]) -> bool {
+        self.scope
+            .is_none_or(|scope| scope.starts_with(prefix) || prefix.starts_with(scope))
+    }
+
     /// Visit one ordinary render item.
     fn visit_item(&mut self, id: Id, parent: Option<Id>, prefix: &[String]) {
         self.visit_item_as(id, parent, prefix, None);
@@ -368,7 +386,7 @@ impl FilterIndexBuilder<'_> {
         prefix: &[String],
         use_site_name: Option<&str>,
     ) {
-        if self.active.contains(&id) {
+        if self.active.contains(&id) || !self.in_scope(prefix) {
             return;
         }
         let Some(item) = self.crate_data.index.get(&id) else {
@@ -486,7 +504,7 @@ impl FilterIndexBuilder<'_> {
 
     /// Visit a nameless impl and its path-addressable members.
     fn visit_impl(&mut self, id: Id, parent: Id, target_path: &[String]) {
-        if self.active.contains(&id) {
+        if self.active.contains(&id) || !self.in_scope(target_path) {
             return;
         }
         let Some(item) = self.crate_data.index.get(&id) else {
@@ -511,5 +529,5 @@ impl FilterIndexBuilder<'_> {
 
 /// Collect direct and use-site paths using the renderer's default impl policy.
 pub fn render_paths(crate_data: &Crate, render_private_items: bool) -> Vec<RenderPathRecord> {
-    FilterIndex::build(crate_data, render_private_items, false, false).records
+    FilterIndex::build(crate_data, None, render_private_items, false, false).records
 }
