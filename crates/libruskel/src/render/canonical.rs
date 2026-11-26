@@ -34,12 +34,11 @@ impl CanonicalItemKey {
     /// Build a key for a rendered item occurrence.
     pub(super) fn new(crate_data: &Crate, item: &Item, fragment: String) -> Self {
         let (key_item, exported_name) = if let ItemEnum::Use(import) = &item.inner {
-            import
+            let target = import
                 .id
                 .and_then(|id| crate_data.index.get(&id))
-                .map_or((item, import.name.clone()), |target| {
-                    (target, import.name.clone())
-                })
+                .unwrap_or(item);
+            (target, import.name.clone())
         } else {
             (item, render_name(item))
         };
@@ -338,15 +337,13 @@ fn validate_item(
             }
         }
         ItemEnum::Use(import) => {
-            if import.id.is_none() {
+            let Some(target) = import.id else {
                 return Err(RuskelError::Generate(format!(
                     "snapshot format 1 cannot resolve public export '{}'",
                     import.source
                 )));
-            }
-            if let Some(target) = import.id
-                && !super::is_external_reference(crate_data, target)
-            {
+            };
+            if !super::is_external_reference(crate_data, target) {
                 validate_item(crate_data, target, true, active)?;
             }
         }
