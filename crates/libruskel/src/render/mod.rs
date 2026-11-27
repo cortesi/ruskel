@@ -1875,11 +1875,11 @@ impl RenderState<'_, '_> {
     fn render_constant(&self, item: &Item) -> Result<String> {
         let mut output = self.item_prefix(item)?;
 
-        let (_type_, const_) = try_extract_item!(item, ItemEnum::Constant { type_, const_ })?;
+        let (type_, const_) = try_extract_item!(item, ItemEnum::Constant { type_, const_ })?;
         let signature = self.required_signature(item, SearchItemKind::Constant)?;
         output.push_str(&format!(
             "{signature} = {};\n\n",
-            render_expression(&const_.expr)
+            render_constant_value(type_, &const_.expr, const_.is_literal)
         ));
 
         Ok(output)

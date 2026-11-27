@@ -198,6 +198,24 @@ pub fn render_expression(expr: &str) -> String {
     out
 }
 
+/// Render the value of a constant of type `type_`.
+///
+/// Rustdoc gives a `&str` constant that `include_str!` expands as the raw text
+/// of the file, without quotes, though it marks the value a literal. Such a
+/// value is quoted, so the rendered constant parses.
+pub fn render_constant_value(type_: &Type, expr: &str, is_literal: bool) -> String {
+    let is_str = matches!(
+        type_,
+        Type::BorrowedRef { type_, .. } if matches!(type_.as_ref(), Type::Primitive(name) if name == "str")
+    );
+    let quoted = expr.starts_with('"') || expr.starts_with("r\"") || expr.starts_with("r#");
+    if is_literal && is_str && !quoted {
+        format!("{expr:?}")
+    } else {
+        render_expression(expr)
+    }
+}
+
 /// Render the generic parameter list for an item.
 pub fn render_generics(generics: &Generics) -> String {
     render_generic_params(&generics.params)

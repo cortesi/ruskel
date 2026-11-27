@@ -9,6 +9,38 @@ mod tests {
     use super::utils::*;
 
     #[test]
+    fn test_render_quotes_a_raw_str_constant_value() {
+        // Rustdoc gives the value of an `include_str!` constant as the raw file
+        // text. Set that form directly: a single-file fixture cannot include a
+        // file.
+        let mut crate_data = inspect_crate(
+            r#"
+                pub const TEXT: &str = "placeholder";
+                pub const COUNT: u32 = 3;
+            "#,
+            false,
+            false,
+        );
+        let item = crate_data
+            .index
+            .values_mut()
+            .find(|item| item.name.as_deref() == Some("TEXT"))
+            .expect("TEXT constant");
+        let rustdoc_types::ItemEnum::Constant { const_, .. } = &mut item.inner else {
+            panic!("TEXT must be a constant");
+        };
+        const_.expr = "-- `assert` is \"magic\"\nnext".to_string();
+        render_crate(
+            &libruskel::Renderer::default(),
+            &crate_data,
+            r#"
+                pub const TEXT: &str = "-- `assert` is \"magic\"\nnext";
+                pub const COUNT: u32 = 3;
+            "#,
+        );
+    }
+
+    #[test]
     fn test_render_mutable_static() {
         rt_idemp(
             r#"
