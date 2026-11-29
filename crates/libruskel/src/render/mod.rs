@@ -1530,7 +1530,7 @@ impl RenderState<'_, '_> {
         };
         let value = value
             .as_deref()
-            .map(|value| format!(" = {}", render_expression(value)))
+            .map(|value| format!(" = {}", render_typed_expression(type_, value, None)))
             .unwrap_or_default();
         Ok(format!(
             "{}{}const {}: {}{};\n",
@@ -1879,7 +1879,7 @@ impl RenderState<'_, '_> {
         let signature = self.required_signature(item, SearchItemKind::Constant)?;
         output.push_str(&format!(
             "{signature} = {};\n\n",
-            render_constant_value(type_, &const_.expr, const_.is_literal)
+            render_typed_expression(type_, &const_.expr, Some(const_.is_literal))
         ));
 
         Ok(output)
@@ -1892,7 +1892,7 @@ impl RenderState<'_, '_> {
         let signature = self.required_signature(item, SearchItemKind::Static)?;
         output.push_str(&format!(
             "{signature} = {};\n\n",
-            render_expression(&static_.expr)
+            render_typed_expression(&static_.type_, &static_.expr, None)
         ));
         Ok(output)
     }

@@ -4,6 +4,7 @@ use rustdoc_types::{
     Generics, Item, ItemEnum, Path, PolyTrait, Term, TraitBoundModifier, Type, Visibility,
     WherePredicate,
 };
+use syn::{Expr, Lit};
 
 use crate::{keywords::is_reserved_word, render::names::active_base_name};
 
@@ -198,22 +199,60 @@ pub fn render_expression(expr: &str) -> String {
     out
 }
 
-/// Render the value of a constant of type `type_`.
-///
-/// Rustdoc gives a `&str` constant that `include_str!` expands as the raw text
-/// of the file, without quotes, though it marks the value a literal. Such a
-/// value is quoted, so the rendered constant parses.
-pub fn render_constant_value(type_: &Type, expr: &str, is_literal: bool) -> String {
-    let is_str = matches!(
+/// Returns whether `type_` is an immutable string slice reference (`&str` or
+/// `&'a str`).
+fn is_str_ref(type_: &Type) -> bool {
+    matches!(
         type_,
-        Type::BorrowedRef { type_, .. } if matches!(type_.as_ref(), Type::Primitive(name) if name == "str")
-    );
-    let quoted = expr.starts_with('"') || expr.starts_with("r\"") || expr.starts_with("r#");
-    if is_literal && is_str && !quoted {
-        format!("{expr:?}")
-    } else {
-        render_expression(expr)
+        Type::BorrowedRef {
+            is_mutable: false,
+            type_: inner,
+            ..
+        } if matches!(inner.as_ref(), Type::Primitive(primitive) if primitive == "str")
+    )
+}
+
+/// Returns whether `expr` already parses as a Rust string literal (including
+/// parenthesized string literals such as `("a")`).
+fn is_rust_str_literal(expr: &str) -> bool {
+    let Ok(parsed) = syn::parse_str::<Expr>(expr) else {
+        return false;
+    };
+    let mut current = &parsed;
+    while let Expr::Paren(paren) = current {
+        current = &paren.expr;
     }
+    matches!(current, Expr::Lit(lit) if matches!(lit.lit, Lit::Str(_)))
+}
+
+/// Render a rustdoc expression for an item with a known type.
+///
+/// Newer nightly rustdoc emits raw, unquoted file contents in `expr` for
+/// `include_str!` constants and statics. When `type_` is `&str` (or
+/// `&'a str`), quote raw literal text so the rendered skeleton stays valid
+/// Rust source.
+pub fn render_typed_expression(type_: &Type, expr: &str, is_literal: Option<bool>) -> String {
+    if is_str_ref(type_) {
+        match is_literal {
+            Some(true) => {
+                return if is_rust_str_literal(expr) {
+                    expr.to_string()
+                } else {
+                    format!("{expr:?}")
+                };
+            }
+            Some(false) => return render_expression(expr),
+            None => {
+                let normalized = render_expression(expr);
+                return if syn::parse_str::<Expr>(&normalized).is_err() {
+                    format!("{expr:?}")
+                } else {
+                    normalized
+                };
+            }
+        }
+    }
+    render_expression(expr)
 }
 
 /// Render the generic parameter list for an item.
@@ -868,6 +907,74 @@ mod tests {
     fn test_render_expression_preserves_existing_turbofish() {
         assert_eq!(
             render_expression("Date::<Utc>::MAX_UTC"),
+            "Date::<Utc>::MAX_UTC"
+        );
+    }
+
+    #[test]
+    fn test_render_typed_expression_quotes_unquoted_str_literals() {
+        let str_ref = Type::BorrowedRef {
+            lifetime: None,
+            is_mutable: false,
+            type_: Box::new(Type::Primitive("str".to_string())),
+        };
+        let static_str_ref = Type::BorrowedRef {
+            lifetime: Some("'static".to_string()),
+            is_mutable: false,
+            type_: Box::new(Type::Primitive("str".to_string())),
+        };
+        let usize_ty = Type::Primitive("usize".to_string());
+
+        let raw_included = "export type Annotations = {\n    a: \"x\",\n}\n";
+        assert_eq!(
+            render_typed_expression(&str_ref, raw_included, Some(true)),
+            format!("{raw_included:?}")
+        );
+        assert_eq!(
+            render_typed_expression(&static_str_ref, "hello", Some(true)),
+            "\"hello\""
+        );
+        assert_eq!(render_typed_expression(&str_ref, "", Some(true)), "\"\"");
+
+        // Existing valid string literals stay untouched.
+        assert_eq!(
+            render_typed_expression(&str_ref, "\"hello\"", Some(true)),
+            "\"hello\""
+        );
+        assert_eq!(
+            render_typed_expression(&str_ref, "r#\"raw \"str\"\"#", Some(true)),
+            "r#\"raw \"str\"\"#"
+        );
+        assert_eq!(
+            render_typed_expression(&str_ref, "(\"a\")", Some(true)),
+            "(\"a\")"
+        );
+
+        // Non-literal `&str` expressions stay unquoted.
+        assert_eq!(
+            render_typed_expression(&str_ref, "OTHER_CONST", Some(false)),
+            "OTHER_CONST"
+        );
+        assert_eq!(render_typed_expression(&str_ref, "_", Some(false)), "_");
+
+        // Statics and associated constants (no `is_literal` flag).
+        assert_eq!(
+            render_typed_expression(&str_ref, raw_included, None),
+            format!("{raw_included:?}")
+        );
+        assert_eq!(render_typed_expression(&str_ref, "\"hi\"", None), "\"hi\"");
+        assert_eq!(
+            render_typed_expression(&str_ref, "OTHER_CONST", None),
+            "OTHER_CONST"
+        );
+        assert_eq!(
+            render_typed_expression(&str_ref, "Holder<T>::STR", None),
+            "Holder::<T>::STR"
+        );
+
+        // Non-`&str` constants keep standard expression rendering.
+        assert_eq!(
+            render_typed_expression(&usize_ty, "Date<Utc>::MAX_UTC", Some(false)),
             "Date::<Utc>::MAX_UTC"
         );
     }
